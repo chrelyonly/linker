@@ -1,29 +1,31 @@
 <template>
-    <div class="image" v-if="globalData.isPc">
-        <a href="javascript:;" @click="handleBg"><el-icon><PictureRounded /></el-icon></a>
-        <input type="file" id="file-input">
-    </div>
+    <PcShow>
+        <div class="image">
+            <a href="javascript:;" @click="handleBg"><el-icon><PictureRounded /></el-icon></a>
+            <input type="file" id="file-input">
+        </div>
+    </PcShow>
 </template>
 
 <script>
-import { injectGlobalData } from '@/provide';
 import {PictureRounded} from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus';
 import {  onMounted } from 'vue';
+import { useI18n } from 'vue-i18n';
 export default {
     components:{PictureRounded},
     props:['name'],
     setup(props) {
 
-        const globalData = injectGlobalData();
+        const {t} = useI18n();
         const key = `bg-${props.name}`;
 
         const handleBg = ()=>{
             if(localStorage.getItem(key)){
-                ElMessageBox.confirm('清除背景？','Warning',
+                ElMessageBox.confirm(t('common.clearSure',['']),'Warning',
                     {
-                        confirmButtonText: '确定',
-                        cancelButtonText: '取消',
+                        confirmButtonText: t('common.confirm'),
+                        cancelButtonText: t('common.cancel'),
                         type: 'warning',
                     }
                 ).then(() => {
@@ -67,7 +69,7 @@ export default {
         })
 
         return {
-            globalData,handleBg
+            handleBg
         }
     }
 }

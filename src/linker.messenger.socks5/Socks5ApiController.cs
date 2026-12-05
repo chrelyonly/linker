@@ -1,6 +1,5 @@
 ﻿using linker.libs.extends;
 using System.Collections.Concurrent;
-using linker.tunnel.connection;
 using linker.messenger.signin;
 using linker.libs;
 using linker.messenger.api;
@@ -8,6 +7,9 @@ using linker.libs.web;
 
 namespace linker.messenger.socks5
 {
+    /// <summary>
+    /// socks5控制器
+    /// </summary>
     public sealed class Socks5ApiController : IApiController
     {
         private readonly IMessengerSender messengerSender;
@@ -28,26 +30,6 @@ namespace linker.messenger.socks5
             this.socks5Decenter = socks5Decenter;
             this.serializer = serializer;
             this.accessStore = accessStore;
-        }
-
-        public ConnectionListInfo Connections(ApiControllerParamsInfo param)
-        {
-            ulong hashCode = ulong.Parse(param.Content);
-            if (tunnelProxy.Version.Eq(hashCode, out ulong version) == false)
-            {
-                return new ConnectionListInfo
-                {
-                    List = tunnelProxy.GetConnections(),
-                    HashCode = version
-                };
-            }
-            return new ConnectionListInfo { HashCode = version };
-        }
-
-        [Access(AccessValue.TunnelRemove)]
-        public void RemoveConnection(ApiControllerParamsInfo param)
-        {
-            tunnelProxy.RemoveConnection(param.Content);
         }
 
         /// <summary>
@@ -74,7 +56,7 @@ namespace linker.messenger.socks5
         /// <param name="param"></param>
         public void Refresh(ApiControllerParamsInfo param)
         {
-            socks5Decenter.Refresh();
+            _ = socks5Decenter.Refresh();
         }
 
         /// <summary>
@@ -162,11 +144,6 @@ namespace linker.messenger.socks5
     public sealed class Socks5ListInfo
     {
         public ConcurrentDictionary<string, Socks5Info> List { get; set; }
-        public ulong HashCode { get; set; }
-    }
-    public sealed class ConnectionListInfo
-    {
-        public ConcurrentDictionary<string, ITunnelConnection> List { get; set; }
         public ulong HashCode { get; set; }
     }
 }

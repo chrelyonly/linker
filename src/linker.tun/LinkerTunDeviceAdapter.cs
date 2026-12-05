@@ -1,11 +1,14 @@
 ﻿using linker.libs;
+using linker.libs.extends;
 using linker.libs.timer;
 using linker.nat;
 using linker.tun.device;
 using linker.tun.hook;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Net;
-using static linker.nat.LinkerDstMapping;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 
 namespace linker.tun
 {
@@ -16,7 +19,6 @@ namespace linker.tun
     {
         private ILinkerTunDevice linkerTunDevice;
         private ILinkerTunDeviceCallback linkerTunDeviceCallback;
-        private CancellationTokenSource cancellationTokenSource;
 
         private string setupError = string.Empty;
         public string SetupError => setupError;
@@ -52,9 +54,15 @@ namespace linker.tun
 
         public LinkerTunDeviceAdapter()
         {
-            var hooks = new ILinkerTunPacketHook[] { lanMap, lanSrcProxy, lanDstProxy };
+            var hooks = new ILinkerTunPacketHook[] {
+                lanMap,
+                lanSrcProxy,
+                lanDstProxy
+            };
             readHooks = [.. hooks.OrderBy(c => c.ReadLevel)];
             writeHooks = [.. hooks.OrderBy(c => c.WriteLevel)];
+
+            Reader();
         }
 
         /// <summary>
@@ -80,6 +88,7 @@ namespace linker.tun
                 else if (OperatingSystem.IsMacOS())
                 {
                     linkerTunDevice = new LinkerOsxTunDevice();
+                    return true;
                 }
 
             }
@@ -98,11 +107,11 @@ namespace linker.tun
             return true;
         }
 
-        public async Task Callback(LinkerSrcProxyReadPacket packet)
+        public ValueTask<bool> Callback(LinkerSrcProxyReadPacket packet)
         {
-            await linkerTunDeviceCallback.Callback(packet);
+            return linkerTunDeviceCallback.Callback(packet);
         }
-        public bool Callback(uint ip)
+        public int Callback(uint ip)
         {
             return linkerTunDeviceCallback.Callback(ip);
         }
@@ -122,7 +131,7 @@ namespace linker.tun
             {
                 if (linkerTunDevice == null)
                 {
-                    setupError = $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} not support";
+                    setupError = $"{RuntimeInformation.OSDescription} not support";
                     return false;
                 }
                 this.address = info.Address;
@@ -133,9 +142,8 @@ namespace linker.tun
                     return false;
                 }
                 linkerTunDevice.SetMtu(info.Mtu);
-                Read();
-
                 lanSrcProxy.Setup(address, prefixLength, this, ref natError);
+
                 return true;
             }
             catch (Exception ex)
@@ -166,7 +174,6 @@ namespace linker.tun
             }
             try
             {
-                cancellationTokenSource?.Cancel();
                 linkerTunDevice.Shutdown();
                 lanSrcProxy.Shutdown();
             }
@@ -219,6 +226,19 @@ namespace linker.tun
             natError = string.Empty;
             linkerTunDevice.RemoveNat(out string error);
             lanDstProxy.Shutdown();
+        }
+
+        public void SetMssFix(int mss)
+        {
+            if (linkerTunDevice == null)
+            {
+                return;
+            }
+            if (linkerTunDevice.Running)
+            {
+                linkerTunDevice.SetMssFix(mss);
+            }
+
         }
 
         /// <summary>
@@ -292,89 +312,129 @@ namespace linker.tun
             writeHooks = [.. hooks.OrderBy(c => c.WriteLevel)];
         }
 
-        private void Read()
+        private void Reader()
         {
             TimerHelper.Async(async () =>
             {
-                cancellationTokenSource = new CancellationTokenSource();
                 LinkerTunDevicPacket packet = new LinkerTunDevicPacket();
-                while (cancellationTokenSource.IsCancellationRequested == false)
+                while (true)
                 {
+                    if (linkerTunDevice == null || linkerTunDevice.Running == false)
+                    {
+                        await Task.Delay(1000).ConfigureAwait(false);
+                        continue;
+                    }
+
                     try
                     {
-                        byte[] buffer = linkerTunDevice.Read(out int length);
-                        if (length == 0)
+                        byte[] buffer = linkerTunDevice.Read(out uint length);
+                        if (length <= 4)
                         {
-                            if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
-                                LoggerHelper.Instance.Warning($"tuntap read buffer 0");
-                            await Task.Delay(1000);
+                            await Task.Delay(10).ConfigureAwait(false);
+                            continue;
+                        }
+                        packet.Unpacket(buffer, 0, (int)length);
+                        if (packet.DstIp.Length == 0 || packet.Version != 4)
+                        {
+                            await Task.Delay(10).ConfigureAwait(false);
                             continue;
                         }
 
-                        packet.Unpacket(buffer, 0, length);
-                        if (packet.DstIp.Length == 0 || packet.Version != 4) continue;
-
-                        bool send = true, writeBack = false;
-                        for (int i = 0; i < readHooks.Length; i++)
+                        LinkerTunPacketHookFlags flags = ExecReadHook(packet.RawPacket);
+                        if ((flags & LinkerTunPacketHookFlags.WriteBack) == LinkerTunPacketHookFlags.WriteBack)
                         {
-                            if (readHooks[i].Read(packet.RawPacket, ref send, ref writeBack) == false) break;
-                        }
-                        ChecksumHelper.ChecksumWithZero(packet.RawPacket);
-
-                        if (writeBack)
                             linkerTunDevice.Write(packet.RawPacket);
-                        if (send)
-                            await linkerTunDeviceCallback.Callback(packet).ConfigureAwait(false);
+                        }
 
+                        if ((flags & LinkerTunPacketHookFlags.Send) == LinkerTunPacketHookFlags.Send)
+                        {
+                            bool result = await linkerTunDeviceCallback.Callback(packet).ConfigureAwait(false);
+                            if (result == false && packet.ProtocolType == ProtocolType.Icmp && ChecksumHelper.CreateIcmpHostUnreachablePacket(packet.RawPacket.Span))
+                            {
+                                linkerTunDevice.Write(packet.RawPacket);
+                            }
+                        }
+                        
                     }
                     catch (Exception ex)
                     {
                         if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
                             LoggerHelper.Instance.Warning($"tuntap read buffer Exception {ex}");
-                        setupError = ex.Message;
                         await Task.Delay(1000);
                     }
                 }
             });
         }
+        private LinkerTunPacketHookFlags ExecReadHook(Memory<byte> rawPacket)
+        {
+            //return LinkerTunPacketHookFlags.Next | LinkerTunPacketHookFlags.Send;
+
+            ReadOnlySpan<byte> span = rawPacket.Span;
+            ChecksumHelper.ChecksumState state = ChecksumHelper.CaptureChecksumState(span);
+
+            LinkerTunPacketHookFlags flags = LinkerTunPacketHookFlags.Next | LinkerTunPacketHookFlags.Send;
+            for (int i = 0; i < readHooks.Length; i++)
+            {
+                (LinkerTunPacketHookFlags addFlags, LinkerTunPacketHookFlags delFlags) = readHooks[i].Read(rawPacket);
+                flags |= addFlags;
+                flags &= ~delFlags;
+                if ((flags & LinkerTunPacketHookFlags.Next) != LinkerTunPacketHookFlags.Next)
+                {
+                    break;
+                }
+            }
+            ChecksumHelper.UpdateChecksum(state, span);
+            return flags;
+        }
+
         /// <summary>
         /// 写入一个TCP/IP数据包
         /// </summary>
+        /// <param name="srcId"></param>
         /// <param name="buffer"></param>
         /// <returns></returns>
         public async ValueTask<bool> Write(string srcId, ReadOnlyMemory<byte> buffer)
         {
-            uint dstIp = VerifyPacket(buffer);
-
-            if (Status != LinkerTunDeviceStatus.Running || dstIp == 0) return false;
-            bool write = true;
-            for (int i = 0; i < writeHooks.Length; i++)
+            bool result = false;
+            if (Status == LinkerTunDeviceStatus.Running)
             {
-                (bool next, bool _write) = await writeHooks[i].WriteAsync(buffer, dstIp, srcId).ConfigureAwait(false);
-                if (next == false) break;
-                write &= _write;
-            }
-            ChecksumHelper.ChecksumWithZero(buffer);
-
-            return write == false || linkerTunDevice.Write(buffer);
-        }
-        private unsafe uint VerifyPacket(ReadOnlyMemory<byte> buffer)
-        {
-            fixed (byte* ptr = buffer.Span)
-            {
-                if (BinaryPrimitives.ReverseEndianness(*(ushort*)(ptr + 2)) == buffer.Length)
+                LinkerTunPacketHookFlags flags = await ExecWriteHook(buffer, srcId).ConfigureAwait(false);
+                if ((flags & LinkerTunPacketHookFlags.Write) == LinkerTunPacketHookFlags.Write)
                 {
-                    return BinaryPrimitives.ReverseEndianness(*(uint*)(ptr + 16));
+                    result = linkerTunDevice.Write(buffer);
                 }
             }
-            return 0;
+            return result;
         }
+        private async ValueTask<LinkerTunPacketHookFlags> ExecWriteHook(ReadOnlyMemory<byte> rawPacket, string srcId)
+        {
+            //return LinkerTunPacketHookFlags.Next | LinkerTunPacketHookFlags.Write;
+
+            ChecksumHelper.ChecksumState state = ChecksumHelper.CaptureChecksumState(rawPacket);
+            uint dstIp = BinaryPrimitives.ReverseEndianness((uint)(state.Addr >> 32));
+
+            LinkerTunPacketHookFlags flags = LinkerTunPacketHookFlags.Next | LinkerTunPacketHookFlags.Write;
+            for (int i = 0; i < writeHooks.Length; i++)
+            {
+                (LinkerTunPacketHookFlags addFlags, LinkerTunPacketHookFlags delFlags) = await writeHooks[i].WriteAsync(rawPacket, dstIp, srcId).ConfigureAwait(false);
+                flags |= addFlags;
+                flags &= ~delFlags;
+                if ((flags & LinkerTunPacketHookFlags.Next) != LinkerTunPacketHookFlags.Next)
+                {
+                    break;
+                }
+            }
+            ChecksumHelper.UpdateChecksum(state, rawPacket);
+
+            return flags;
+        }
+
 
         /// <summary>
         /// 设置IP映射列表
         /// </summary>
         /// <param name="maps"></param>
-        public void SetMap(DstMapInfo[] maps)
+        public void SetMap(LinkerDstMapping.DstMapInfo[] maps)
         {
             lanMap.SetMap(maps);
         }
@@ -397,5 +457,5 @@ namespace linker.tun
 
     }
 
-
+   
 }

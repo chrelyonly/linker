@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using linker.discovery;
+using linker.libs.extends;
 using System.Net;
 
 namespace linker.messenger.tuntap
@@ -6,40 +7,24 @@ namespace linker.messenger.tuntap
     public sealed partial class TuntapConfigInfo
     {
         public TuntapConfigInfo() { }
-        /// <summary>
-        /// 网卡IP
-        /// </summary>
         public IPAddress IP { get; set; } = IPAddress.Any;
-        /// <summary>
-        /// 前缀长度
-        /// </summary>
         public byte PrefixLength { get; set; } = 24;
 
-        /// <summary>
-        /// 局域网配置列表
-        /// </summary>
-        public List<TuntapLanInfo> Lans { get; set; } = new List<TuntapLanInfo>();
+        public int Mtu { get; set; }
 
-        public string Name { get; set; }
+        public int MssFix { get; set; }
+        public List<TuntapLanInfo> Lans { get; set; } = [];
 
+        public string Name { get; set; } = "linker";
+        public string NetworkName { get; set; } = string.Empty;
+        public TuntapVlsmStatus VlsmStatus { get; set; } = TuntapVlsmStatus.None;
         public Guid Guid { get; set; } = Guid.Parse("771EF382-8718-5BC5-EBF0-A28B86142278");
-
-        /// <summary>
-        /// 是否在运行中
-        /// </summary>
         public bool Running { get; set; }
-
-        /// <summary>
-        /// 开关，多个bool集合
-        /// </summary>
         public TuntapSwitch Switch { get; set; }
-
-        /// <summary>
-        /// 端口转发列表
-        /// </summary>
-        public List<TuntapForwardInfo> Forwards { get; set; } = new List<TuntapForwardInfo>();
-
-        public ConcurrentDictionary<string, TuntapGroup2IPInfo> Group2IP { get; set; } = new ConcurrentDictionary<string, TuntapGroup2IPInfo>();
+        public List<TuntapForwardInfo> Forwards { get; set; } = [];
+        public List<TuntapFecProfileInfo> FecProfile { get; set; } = [];
+        public Dictionary<string, TuntapGroup2IPInfo> Group2IP { get; set; } = [];
+        public List<DiscoveryProtocolSaveInfo> Discoverys { get; set; } = [];
 
         public bool DisableNat => (Switch & TuntapSwitch.DisableNat) == TuntapSwitch.DisableNat;
         public bool TcpMerge => (Switch & TuntapSwitch.TcpMerge) == TuntapSwitch.TcpMerge;
@@ -47,12 +32,18 @@ namespace linker.messenger.tuntap
         public bool Multicast => (Switch & TuntapSwitch.Multicast) == TuntapSwitch.Multicast;
         public bool FakeAck => (Switch & TuntapSwitch.FakeAck) == TuntapSwitch.FakeAck;
         public bool SrcProxy => (Switch & TuntapSwitch.SrcProxy) == TuntapSwitch.SrcProxy;
+
+
     }
 
     public sealed class TuntapGroup2IPInfo
     {
         public IPAddress IP { get; set; } = IPAddress.Any;
         public byte PrefixLength { get; set; } = 24;
+        public string Name { get; set; } = string.Empty;
+        public string NetworkName { get; set; } = string.Empty;
+        public int Mtu { get; set; } = 1420;
+        public int MssFix { get; set; }
     }
 
     public sealed partial class TuntapVeaLanIPAddress
@@ -75,6 +66,8 @@ namespace linker.messenger.tuntap
     public sealed partial class TuntapVeaLanIPAddressList
     {
         public string MachineId { get; set; }
+        public uint DstIp { get; set; }
+        public uint DstPrefixValue { get; set; }
         public List<TuntapVeaLanIPAddress> IPS { get; set; }
 
     }
@@ -86,7 +79,6 @@ namespace linker.messenger.tuntap
         /// 设备id
         /// </summary>
         public string MachineId { get; set; }
-
         /// <summary>
         /// 虚拟网卡状态
         /// </summary>
@@ -99,11 +91,13 @@ namespace linker.messenger.tuntap
         /// 前缀长度
         /// </summary>
         public byte PrefixLength { get; set; } = 24;
+        public int Mtu { get; set; }
+        public int MssFix { get; set; }
+
         /// <summary>
         /// 网卡名
         /// </summary>
         public string Name { get; set; }
-
         /// <summary>
         /// 网卡安装错误
         /// </summary>
@@ -125,6 +119,7 @@ namespace linker.messenger.tuntap
         /// <summary>
         /// 端口转发列表
         /// </summary>
+
         public List<TuntapForwardInfo> Forwards { get; set; } = new List<TuntapForwardInfo>();
         /// <summary>
         /// 开关，多个bool集合
@@ -316,7 +311,6 @@ namespace linker.messenger.tuntap
         /// 是否开启了应用层NAT
         /// </summary>
         public bool AppNat => (Switch & TuntapSwitch.AppNat) == TuntapSwitch.AppNat;
-
         /// <summary>
         /// 使用伪ACK，测试用
         /// </summary>
@@ -338,7 +332,6 @@ namespace linker.messenger.tuntap
                 }
             }
         }
-
         /// <summary>
         /// 源代理
         /// </summary>
@@ -360,6 +353,13 @@ namespace linker.messenger.tuntap
                 }
             }
         }
+
+        public string NetworkName { get; set; }
+
+        public TuntapVlsmStatus VlsmStatus { get; set; } = TuntapVlsmStatus.None;
+
+        public List<TuntapFecProfileInfo> FecProfile { get; set; } = [];
+        public List<DiscoveryProtocolSaveInfo> Discoverys { get; set; } = [];
     }
 
 
@@ -374,8 +374,9 @@ namespace linker.messenger.tuntap
         public string Remark { get; set; } = string.Empty;
 
         public string Error { get; set; } = string.Empty;
-    }
 
+        public bool Disabled { get; set; }
+    }
     public sealed partial class TuntapForwardTestWrapInfo
     {
         public string MachineId { get; set; }
@@ -388,10 +389,9 @@ namespace linker.messenger.tuntap
         public int ConnectPort { get; set; }
         public string Error { get; set; } = string.Empty;
     }
-
-
     public sealed partial class TuntapLanInfo
     {
+        public TuntapLanInfo() { }
         public IPAddress IP { get; set; } = IPAddress.Any;
         public byte PrefixLength { get; set; } = 24;
         public bool Disabled { get; set; }
@@ -400,6 +400,8 @@ namespace linker.messenger.tuntap
 
         public IPAddress MapIP { get; set; } = IPAddress.Any;
         public byte MapPrefixLength { get; set; } = 24;
+
+        public string Remark { get; set; } = string.Empty;
     }
 
     public enum TuntapStatus : byte
@@ -462,7 +464,40 @@ namespace linker.messenger.tuntap
         /// <summary>
         /// 源代理
         /// </summary>
-        SrcProxy = 1024,
+        SrcProxy = 1024
+    }
+    public enum TuntapVlsmStatus : byte
+    {
+        /// <summary>
+        /// 未设置
+        /// </summary>
+        None = 0,
+        /// <summary>
+        /// 丢弃
+        /// </summary>
+        Drop = 1,
+        /// <summary>
+        /// 单向
+        /// </summary>
+        OneWay = 2,
+        /// <summary>
+        /// 双向
+        /// </summary>
+        TwoWay = 4
+    }
+
+    public sealed partial class TuntapFecProfileInfo
+    {
+        public TuntapFecProfileInfo() { }
+        public int SourceSymbols { get; set; }
+        public int RepairSymbols { get; set; }
+        public bool Disabled { get; set; }
+    }
+    public sealed class DiscoveryProtocolSaveInfo
+    {
+        public string Name { get; set; } = string.Empty;
+        public bool Disabled { get; set; } = true;
+        public List<IPAddress> LanIps { get; set; } = [];
     }
 
 

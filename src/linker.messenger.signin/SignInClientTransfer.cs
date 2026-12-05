@@ -20,11 +20,10 @@ namespace linker.messenger.signin
         private readonly SignInArgsTransfer signInArgsTransfer;
         private readonly ISignInClientStore signInClientStore;
         private readonly ISerializer serializer;
-
-        private string signInHost = string.Empty;
+        private readonly ICommonStore commonStore;
 
         public SignInClientTransfer(SignInClientState clientSignInState, IMessengerSender messengerSender, IMessengerResolver messengerResolver,
-            SignInArgsTransfer signInArgsTransfer, ISignInClientStore signInClientStore, ISerializer serializer)
+            SignInArgsTransfer signInArgsTransfer, ISignInClientStore signInClientStore, ISerializer serializer, ICommonStore commonStore)
         {
             this.clientSignInState = clientSignInState;
             this.messengerSender = messengerSender;
@@ -32,6 +31,7 @@ namespace linker.messenger.signin
             this.signInArgsTransfer = signInArgsTransfer;
             this.signInClientStore = signInClientStore;
             this.serializer = serializer;
+            this.commonStore = commonStore;
         }
 
         /// <summary>
@@ -45,6 +45,7 @@ namespace linker.messenger.signin
                 {
                     if (clientSignInState.Connected == false)
                     {
+                        //未连接，按顺序尝试
                         string[] hosts = [signInClientStore.Server.Host, signInClientStore.Server.Host1, .. signInClientStore.Hosts];
                         foreach (var host in hosts.Where(c => string.IsNullOrWhiteSpace(c) == false))
                         {
@@ -56,6 +57,7 @@ namespace linker.messenger.signin
                     }
                     else
                     {
+                        //已连接，延期，测试主服务器，如果主服务器能连就切回主服务器
                         await Exp().ConfigureAwait(false);
                         if (await TestHost(signInClientStore.Server.Host))
                         {
@@ -73,16 +75,26 @@ namespace linker.messenger.signin
         }
         private async Task<bool> TestHost(string host)
         {
-            if (signInHost == signInClientStore.Server.Host) return false;
+            if (clientSignInState.SignInHost == signInClientStore.Server.Host) return false;
             try
             {
                 IPEndPoint ip = await NetworkHelper.GetEndPointAsync(host, 1802).ConfigureAwait(false);
                 using Socket socket = new Socket(ip.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
                 socket.KeepAlive();
-                await socket.ConnectAsync(ip).WaitAsync(TimeSpan.FromMilliseconds(5000)).ConfigureAwait(false);
 
-                socket.SafeClose();
-                return true;
+                using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(5000));
+                try
+                {
+                    await socket.ConnectAsync(ip, cts.Token).ConfigureAwait(false);
+                    return true;
+                }
+                catch (Exception)
+                {
+                }
+                finally
+                {
+                    socket.SafeClose();
+                }
             }
             catch (Exception)
             {
@@ -105,6 +117,11 @@ namespace linker.messenger.signin
         /// <returns></returns>
         private async Task<int> SignIn(string host)
         {
+            if (commonStore.Installed == false)
+            {
+                LoggerHelper.Instance.Error($"not initialized");
+                return 1;
+            }
             if (string.IsNullOrWhiteSpace(signInClientStore.Group.Id))
             {
                 LoggerHelper.Instance.Error($"group id are empty");
@@ -155,18 +172,18 @@ namespace linker.messenger.signin
                 if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
                     LoggerHelper.Instance.Info($"get server version:{clientSignInState.Version}");
 
-                clientSignInState.PushSignInSuccessBefore();
+                await clientSignInState.PushSignInSuccessBefore().ConfigureAwait(false);
                 if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
                     LoggerHelper.Instance.Info($"push signin success before");
 
-                clientSignInState.PushSignInSuccess();
+                await clientSignInState.PushSignInSuccess().ConfigureAwait(false);
 
                 if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
                     LoggerHelper.Instance.Info($"push signin success");
 
                 GCHelper.FlushMemory();
 
-                signInHost = host;
+                clientSignInState.SignInHost = host;
                 return 0;
             }
             catch (Exception ex)
@@ -187,18 +204,19 @@ namespace linker.messenger.signin
         /// <returns></returns>
         private async Task<Socket> ConnectServer(IPEndPoint remote)
         {
+            using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(5000));
+            Socket socket = new Socket(remote.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            socket.KeepAlive();
             try
             {
-                Socket socket = new Socket(remote.Address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-                socket.KeepAlive();
-                await socket.ConnectAsync(remote).WaitAsync(TimeSpan.FromMilliseconds(5000)).ConfigureAwait(false);
-
+                await socket.ConnectAsync(remote, cts.Token).ConfigureAwait(false);
                 if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
                     LoggerHelper.Instance.Info($"begin recv signin connection");
                 return socket;
             }
             catch (Exception)
             {
+                socket.SafeClose();
             }
             return null;
         }
@@ -208,14 +226,14 @@ namespace linker.messenger.signin
         /// <returns></returns>
         private async Task<bool> SignIn2Server(string host, Socket socket)
         {
-            IConnection connection = await messengerResolver.BeginReceiveClient(socket, true, (byte)ResolverType.Messenger, Helper.EmptyArray).ConfigureAwait(false);
+            IConnection connection = await messengerResolver.BeginReceiveClient(socket, (byte)ResolverType.Messenger).ConfigureAwait(false);
 
             Dictionary<string, string> args = [];
             string argResult = await signInArgsTransfer.Invoke(host, args).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(argResult) == false)
             {
                 LoggerHelper.Instance.Error(argResult);
-                connection?.Disponse(6);
+                connection?.Dispose(6);
                 return false;
             }
 
@@ -235,7 +253,7 @@ namespace linker.messenger.signin
             if (resp.Code != MessageResponeCodes.OK)
             {
                 LoggerHelper.Instance.Error($"sign in fail : {resp.Code}");
-                connection?.Disponse(6);
+                connection?.Dispose(6);
                 return false;
             }
 
@@ -243,7 +261,7 @@ namespace linker.messenger.signin
             if (signResp.Status == false)
             {
                 LoggerHelper.Instance.Error($"sign in fail : {signResp.Msg}");
-                connection?.Disponse(6);
+                connection?.Dispose(6);
                 return false;
             }
             clientSignInState.Connection = connection;
@@ -260,7 +278,7 @@ namespace linker.messenger.signin
         public void SignOut()
         {
             if (clientSignInState.Connected)
-                clientSignInState.Connection.Disponse(5);
+                clientSignInState.Connection.Dispose(5);
         }
 
         /// <summary>
@@ -284,6 +302,10 @@ namespace linker.messenger.signin
             }
         }
 
+        /// <summary>
+        /// 检查超级权限
+        /// </summary>
+        /// <returns></returns>
         public async Task CheckSuper()
         {
             MessageResponeInfo resp = await messengerSender.SendReply(new MessageRequestWrap
@@ -370,13 +392,14 @@ namespace linker.messenger.signin
         /// <returns></returns>
         public async Task Exp()
         {
+
             var resp = await messengerSender.SendReply(new MessageRequestWrap
             {
                 Connection = clientSignInState.Connection,
                 MessengerId = (ushort)SignInMessengerIds.Exp,
                 Timeout = 3000
             }).ConfigureAwait(false);
-            if (resp.Code == MessageResponeCodes.OK && resp.Data.Length > 0)
+            if (resp.Code == MessageResponeCodes.OK && resp.Data.Length > 0 && clientSignInState.SignInHost == signInClientStore.Server.Host)
             {
                 var hosts = serializer.Deserialize<string[]>(resp.Data.Span);
                 if (hosts != null && hosts.Length > 0)

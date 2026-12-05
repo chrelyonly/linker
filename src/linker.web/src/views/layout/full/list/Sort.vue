@@ -1,28 +1,20 @@
 <template>
-   <el-table border style="width: 100%" height="32px" size="small" @sort-change="handleSortChange" class="table-sort">
-        <el-table-column prop="MachineId" :label="$t('home.device')" width="110" sortable="custom" ></el-table-column>
-        <el-table-column prop="Version" :label="$t('home.version')" width="110" sortable="custom"></el-table-column>
-        <el-table-column prop="tunnel" :label="$t('home.tunnel')" width="86" sortable="custom"></el-table-column>
-        <el-table-column v-if="tuntap.show" prop="tuntap" :label="$t('home.tuntapIP')" width="160" sortable="custom"></el-table-column>
-        <el-table-column v-if="socks5.show" prop="socks5" :label="$t('home.proxy')" width="160" sortable="custom"></el-table-column>
-        <el-table-column label="columns" fixed="right">
+   <el-table border height="32px" size="small" @sort-change="handleSortChange" class="table-sort w-100" :default-sort="sort">
+        <el-table-column prop="machineName" :label="$t('device')" width="108" sortable="custom" ></el-table-column>
+        <el-table-column prop="version" :label="$t('common.version')" width="98" sortable="custom"></el-table-column>
+        <el-table-column prop="tunnel" :label="$t('network')" width="104" sortable="custom"></el-table-column>
+        <el-table-column prop="tuntap" :label="$t('tuntap')" width="190" sortable="custom"></el-table-column>
+        <el-table-column prop="socks5" :label="$t('socks5')" width="140" sortable="custom"></el-table-column>
+        <el-table-column prop="forward" :label="$t('forward')" width="96" sortable="custom"></el-table-column>
+        <el-table-column prop="oper" fixed="right" sortable="custom" min-width="110">
             <template #header>
-                <el-dropdown class="show-columns">
-                    <span class="el-dropdown-link">{{$t('home.showItems')}}<el-icon><ArrowDownBold /></el-icon></span>
-                    <template #dropdown>
-                    <el-dropdown-menu>
-                        <el-dropdown-item><el-checkbox v-model="tuntap.show" @change="handleTuntapShow" size="small" style="margin-right:1rem">{{$t('home.tuntap')}}</el-checkbox> </el-dropdown-item>
-                        <el-dropdown-item><el-checkbox v-model="socks5.show" @change="handleSocks5Show" size="small" style="margin-right:1rem">{{$t('home.proxy')}}</el-checkbox> </el-dropdown-item>
-                        <el-dropdown-item><el-checkbox v-model="forward.show" @change="handleForwardShow" size="small" style="margin-right:0rem">{{$t('home.forward')}}</el-checkbox></el-dropdown-item>
-                    </el-dropdown-menu>
-                    </template>
-                </el-dropdown>
             </template>
         </el-table-column>
     </el-table>
 </template>
 
 <script>
+import { ref } from 'vue';
 import { useForward } from '../../../components/forward/forward';
 import { useSocks5 } from '../../../components/socks5/socks5';
 import { useTuntap } from '../../../components/tuntap/tuntap';
@@ -33,6 +25,10 @@ export default {
     components: { ArrowDownBold },
     setup (props, { emit }) {
 
+        const sort = ref({
+            prop: localStorage.getItem('prop') || '', 
+            order: localStorage.getItem('asc')  == 'true' ? 'ascending' : 'descending'
+        });
         const tuntap = useTuntap();
         tuntap.value.show = localStorage.getItem('tuntap.show')!='false';
         const socks5 = useSocks5();
@@ -54,7 +50,7 @@ export default {
         }
         
 
-        return {tuntap,socks5,forward,handleSortChange,handleTuntapShow,handleSocks5Show,handleForwardShow}
+        return {sort,tuntap,socks5,forward,handleSortChange,handleTuntapShow,handleSocks5Show,handleForwardShow}
     }
 }
 </script>
@@ -62,7 +58,7 @@ export default {
 <style lang="stylus" scoped>
 .table-sort 
 {
-    th{border-bottom:0}
+    margin-bottom:-1px;
 }
 .show-columns{
     vertical-align:middle;

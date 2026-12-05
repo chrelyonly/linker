@@ -1,77 +1,65 @@
 <template>
-    <div class="status-wrap flex">
-        <div class="copy flex">
-            <!-- <a href="javascript:;" class="memory" :title="$t('status.support')" @click="state.showPay = true"> -->
-            <a href="https://afdian.com/a/snltty" class="memory" :title="$t('status.support')" target="_blank">
-                <img src="@/assets/dianchi.svg" alt="memory" />
-                <span>{{$t('status.support')}}</span>
-            </a>
-            <a href="javascript:;">©linker {{ self.Version }}</a>
-            <a v-if="globalData.isPc" href="https://github.com/snltty/linker" target="_blank">Github</a>
-            <a v-if="globalData.isPc" href="https://linker.snltty.com" target="_blank">{{$t('status.website')}}</a>
-            <a v-if="globalData.isPc" href="https://linker-doc.snltty.com" target="_blank">{{$t('status.doc')}}</a>
-            <a v-if="globalData.isPc" href="https://v.netzo123.com" target="_blank">{{$t('status.cdkey')}}</a>
+    <div class="status-wrap flex flex-center">
+        <PcShow>
+            <div class="api item flex flex-center"><Api :config="config"></Api></div>
+        </PcShow>
+        <div class="group item flex flex-center">
+            <Groups :config="config"></Groups>
+        </div>
+        <div class="version item flex flex-center">
+            <Version :config="config"></Version>
         </div>
         <div class="flex-1"></div>
-        <div class="export"><Export :config="config"></Export></div>
-        <div class="api" v-if="globalData.isPc"><Api :config="config"></Api></div>
-        <div class="server"><Server :config="config"></Server></div>
-
-        <el-dialog v-model="state.showPay" :title="$t('status.support')" width="400">
-            <div class="pay">
-                <img src="@/assets/qr.jpg" alt=""/>
-            </div>
-        </el-dialog>
+        <PcShow>
+            <AccessShow value="Flow">
+                <div class="flow item flex-1">
+                    <Flow v-if="config" :config="config"></Flow>
+                </div>
+            </AccessShow>
+        </PcShow>
     </div>
 </template>
 <script>
-import { computed, reactive, ref } from 'vue';
-import Api from './Api.vue'
-import Server from './server/Index.vue'
-import Export from './Export.vue'
-import UpdaterBtn from '../updater/UpdaterBtn.vue';
+import { computed, reactive } from 'vue';
+import Api from '../ws/Index.vue'
 import { injectGlobalData } from '@/provide';
+import Groups from '../groups/Index.vue'
+import Version from './Version.vue';
+import Flow from '../flow/Index.vue';
 export default {
-    components:{Api,Server,Export,UpdaterBtn},
+    components:{Api,Groups,Version,Flow},
     props:['config'],
     setup(props) {
         const globalData = injectGlobalData();
         const self = computed(()=>globalData.value.self); 
 
         const state = reactive({
-            showPay:false
         });
         return {
-            globalData,state,config:props.config,self
+            state,config:props.config,self
         }
     }
 }
 </script>
 <style lang="stylus" scoped>
-html.dark .status-wrap{background-color:#242526;border-color:#575c61;}
-html.dark .status-wrap .copy a{color:#ccc;}
 .status-wrap{
-    border-top:1px solid #ddd;
-    background-color:#f5f5f5;
-    height:3rem;
-    line-height:3rem;
+    border-top: 1px solid var(--header-border-color);
+    background-color: var(--header-bg-color);
+    height:3.4rem;
+    line-height:3.4rem;
     font-size:1.2rem;
     color:#555;
+    border-radius:0 0 .8rem .8rem;
 
-    .pay{
-        font-size:xxx-large;
-        img{width:100%;margin:0;}
-    }
-    
+    .item{
+        border-left:1px solid var(--header-border-color);
+        height 2rem;
+        line-height:2rem;
 
-    .copy{
-        padding-left:.5rem;
-        a{color:#555;margin-right:1rem}
+        &:first-child{
+            border:0;
+        }
     }
-
-    a.memory{
-        img{height:2rem;vertical-align:sub;margin-right:.1rem;}
-        margin-right:.6rem;
-    }
+    .api,.group,.version{padding:0 1rem;}
 }
 </style>

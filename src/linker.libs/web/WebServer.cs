@@ -86,7 +86,14 @@ namespace linker.libs.web
                 DateTime last = DateTime.Now;
                 try
                 {
-                    memory = fileReader.Read(root, path, out last);
+                    if (specialPath.TryGetValue(path, out Func<string> func))
+                    {
+                        memory = func().ToBytes();
+                    }
+                    else
+                    {
+                        memory = fileReader.Read(root, path, out last);
+                    }
                     if (memory.Length > 0)
                     {
                         response.ContentLength64 = memory.Length;
@@ -108,23 +115,24 @@ namespace linker.libs.web
                         response.StatusCode = (int)HttpStatusCode.NotFound;
                     }
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    byte[] bytes = System.Text.Encoding.UTF8.GetBytes(ex + $"");
-                    response.ContentLength64 = bytes.Length;
-                    response.ContentType = "text/plain; charset=utf-8";
-                    await response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
-                    await response.OutputStream.FlushAsync();
-                    response.OutputStream.Close();
+                    response.StatusCode = (int)HttpStatusCode.NotFound;
                 }
             }
             catch (Exception)
             {
-                response.StatusCode = (int)HttpStatusCode.BadRequest;
+                response.StatusCode = (int)HttpStatusCode.NotFound;
             }
 
             response.Close();
         }
+        private Dictionary<string, Func<string>> specialPath = new Dictionary<string, Func<string>>
+        {
+            { "/health",()=>"ok"}
+        };
+
+
         private Dictionary<string, string> types = new Dictionary<string, string> {
             { ".webp","image/webp"},
             { ".png","image/png"},
@@ -146,7 +154,7 @@ namespace linker.libs.web
             {
                 return value;
             }
-            return "application/octet-stream";
+            return "text/plain; charset=utf-8";
         }
 
         public void SetPassword(string password)
@@ -158,16 +166,16 @@ namespace linker.libs.web
             using IMemoryOwner<byte> buffer = MemoryPool<byte>.Shared.Rent(8 * 1024);
             try
             {
-                ValueWebSocketReceiveResult result = await websocket.ReceiveAsync(buffer.Memory, CancellationToken.None);
+                ValueWebSocketReceiveResult result = await websocket.ReceiveAsync(buffer.Memory, CancellationToken.None).ConfigureAwait(false);
                 if (result.MessageType != WebSocketMessageType.Text)
                 {
-                    await websocket.CloseAsync(WebSocketCloseStatus.ProtocolError, "password fail", CancellationToken.None);
+                    await websocket.CloseAsync(WebSocketCloseStatus.ProtocolError, "only text frame", CancellationToken.None).ConfigureAwait(false);
                     return;
                 }
                 ApiControllerRequestInfo req = Encoding.UTF8.GetString(buffer.Memory.Slice(0, result.Count).Span).DeJson<ApiControllerRequestInfo>();
                 if (req.Path != "password" || req.Content != this.password)
                 {
-                    await websocket.CloseAsync(WebSocketCloseStatus.ProtocolError, "password fail", CancellationToken.None);
+                    await websocket.CloseAsync(WebSocketCloseStatus.ProtocolError, "password fail", CancellationToken.None).ConfigureAwait(false);
                     return;
                 }
                 await websocket.SendAsync(new ApiControllerResponseInfo
@@ -176,43 +184,75 @@ namespace linker.libs.web
                     Path = req.Path,
                     RequestId = req.RequestId,
                     Content = "password ok",
-                }.ToJson().ToBytes(), WebSocketMessageType.Text, true, CancellationToken.None);
+                }.ToJson().ToBytes(), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
 
-                while (websocket.State == WebSocketState.Open)
-                {
-                    try
-                    {
-                        result = await websocket.ReceiveAsync(buffer.Memory, CancellationToken.None);
-                        switch (result.MessageType)
-                        {
-                            case WebSocketMessageType.Text:
-                                {
-                                    req = Encoding.UTF8.GetString(buffer.Memory.Slice(0, result.Count).Span).DeJson<ApiControllerRequestInfo>();
-                                    req.Connection = websocket;
-                                    ApiControllerResponseInfo resp = await OnMessage(req);
-                                    await websocket.SendAsync(resp.ToJson().ToBytes(), WebSocketMessageType.Text, true, CancellationToken.None);
-                                }
-                                break;
-                            case WebSocketMessageType.Binary:
-                                break;
-                            case WebSocketMessageType.Close:
-                                await websocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed by client", CancellationToken.None);
-                                break;
-                            default:
-                                break;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggerHelper.Instance.Error($"{req.Path}->{ex}");
-                    }
-                }
+
+                req.Connection = websocket;
+                req.SendLock = new SemaphoreSlim(1, 1);
+                await HandConnection(req, buffer).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
+
                 LoggerHelper.Instance.Error(ex);
             }
+            finally
+            {
+                try
+                {
+                    websocket.Dispose();
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
+
+
+        private async Task HandConnection(ApiControllerRequestInfo req, IMemoryOwner<byte> buffer)
+        {
+            while (req.Connection.State == WebSocketState.Open)
+            {
+                try
+                {
+                    ValueWebSocketReceiveResult _result = await req.Connection.ReceiveAsync(buffer.Memory, CancellationToken.None);
+                    switch (_result.MessageType)
+                    {
+                        case WebSocketMessageType.Text:
+                            {
+                                ApiControllerRequestInfo _req = Encoding.UTF8.GetString(buffer.Memory.Slice(0, _result.Count).Span).DeJson<ApiControllerRequestInfo>();
+                                _req.Connection = req.Connection;
+                                _req.SendLock = req.SendLock;
+                                _ = OnMessage(_req).ContinueWith(async (result) =>
+                                {
+                                    await _req.SendLock.WaitAsync();
+                                    try
+                                    {
+                                        await _req.Connection.SendAsync(result.Result.ToJson().ToBytes(), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+                                    }
+                                    finally
+                                    {
+                                        _req.SendLock.Release();
+                                    }
+                                }).ConfigureAwait(false);
+                            }
+                            break;
+                        case WebSocketMessageType.Binary:
+                            break;
+                        case WebSocketMessageType.Close:
+                            await req.Connection.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed by client", CancellationToken.None).ConfigureAwait(false);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LoggerHelper.Instance.Error($"{req.Path}->{ex}");
+                }
+            }
+        }
+
         private async Task<ApiControllerResponseInfo> OnMessage(ApiControllerRequestInfo model)
         {
             model.Path = model.Path.ToLower();
@@ -223,7 +263,8 @@ namespace linker.libs.web
                     Content = $"{model.Path} not exists",
                     RequestId = model.RequestId,
                     Path = model.Path,
-                    Code = ApiControllerResponseCodes.NotFound
+                    Code = ApiControllerResponseCodes.NotFound,
+                    Connection = model.Connection
                 };
             }
             if (plugin.HasAccess(plugin.Access) == false)
@@ -233,7 +274,8 @@ namespace linker.libs.web
                     Content = "no permission",
                     RequestId = model.RequestId,
                     Path = model.Path,
-                    Code = ApiControllerResponseCodes.Error
+                    Code = ApiControllerResponseCodes.Error,
+                    Connection = model.Connection
                 };
             }
 
@@ -268,17 +310,19 @@ namespace linker.libs.web
                     Content = param.Code != ApiControllerResponseCodes.Error ? resultObject : param.ErrorMessage,
                     RequestId = model.RequestId,
                     Path = model.Path,
+                    Connection = model.Connection
                 };
             }
             catch (Exception ex)
             {
-                LoggerHelper.Instance.Error($"{model.Path} -> {ex.Message}");
+                LoggerHelper.Instance.Error($"{model.Path} -> {ex}");
                 return new ApiControllerResponseInfo
                 {
                     Content = ex.Message,
                     RequestId = model.RequestId,
                     Path = model.Path,
-                    Code = ApiControllerResponseCodes.Error
+                    Code = ApiControllerResponseCodes.Error,
+                    Connection = model.Connection
                 };
             }
         }
@@ -294,6 +338,11 @@ namespace linker.libs.web
         public byte[] Read(string root, string fileName, out DateTime lastModified)
         {
             fileName = Path.Join(root, fileName);
+            if (fileName.StartsWith(root) == false)
+            {
+                throw new Exception("404");
+            }
+
             lastModified = File.GetLastWriteTimeUtc(fileName);
             return File.ReadAllBytes(fileName);
         }

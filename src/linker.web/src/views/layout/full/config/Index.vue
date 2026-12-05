@@ -1,29 +1,24 @@
 <template>
-    <div class="servers-wrap scrollbar" >
-        <Config v-if="hasConfig"></Config>
+    <div class="servers-wrap h-100" >
+        <AccessShow value="Config">
+            <Config></Config>
+        </AccessShow>
     </div>
 </template>
 <script>
-import { computed,  reactive } from 'vue';
-import { injectGlobalData } from '@/provide';
-import Config from './Config.vue';
+import Config from '../../../components/config/Config.vue';
 export default {
     components:{Config},
     setup(props) {
-        const globalData = injectGlobalData();
-        const hasConfig = computed(()=>globalData.value.hasAccess('Config'))
-        const state = reactive({});
-        return {
-            state,hasConfig
-        }
+        return {}
     }
 }
 </script>
 <style lang="stylus" scoped>
 .servers-wrap{
-    padding:1rem
     font-size:1.3rem;
     color:#555;
+    box-sizing:border-box;
     a{color:#333;}
 }
 </style>

@@ -1,8 +1,7 @@
 ﻿using linker.libs;
 using linker.libs.extends;
 using linker.libs.timer;
-using linker.messenger.pcp;
-using linker.messenger.relay.client;
+using linker.messenger.channel;
 using linker.messenger.signin;
 using linker.messenger.socks5;
 using linker.tunnel;
@@ -18,8 +17,10 @@ namespace linker.messenger.flow
         private readonly FlowSocks5 flowSocks5;
         private readonly FlowTunnel flowTunnel;
 
-        public FlowSocks5Proxy(FlowSocks5 flowSocks5, FlowTunnel flowTunnel, ISignInClientStore signInClientStore, TunnelTransfer tunnelTransfer, RelayClientTransfer relayTransfer, PcpTransfer pcpTransfer,
-            SignInClientTransfer signInClientTransfer, IRelayClientStore relayClientStore, Socks5CidrDecenterManager socks5CidrDecenterManager) : base(signInClientStore, tunnelTransfer, relayTransfer, pcpTransfer, signInClientTransfer, relayClientStore, socks5CidrDecenterManager)
+        public FlowSocks5Proxy(FlowSocks5 flowSocks5, FlowTunnel flowTunnel, ISignInClientStore signInClientStore, TunnelTransfer tunnelTransfer,
+            SignInClientTransfer signInClientTransfer, ChannelConnectionCaching channelConnectionCaching,
+            Socks5CidrDecenterManager socks5CidrDecenterManager) 
+            : base(signInClientStore, tunnelTransfer, signInClientTransfer,  channelConnectionCaching, socks5CidrDecenterManager)
         {
             this.flowSocks5 = flowSocks5;
             this.flowTunnel = flowTunnel;

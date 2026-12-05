@@ -1,13 +1,6 @@
 import { sendWebsocketMsg } from './request'
 
 
-export const getTuntapConnections = (hashcode = '0') => {
-    return sendWebsocketMsg('tuntap/connections', hashcode);
-}
-export const removeTuntapConnection = (id) => {
-    return sendWebsocketMsg('tuntap/removeconnection', id);
-}
-
 export const getTuntapRoutes = (machineid) => {
     return sendWebsocketMsg('tuntap/routes', machineid);
 }
@@ -44,10 +37,17 @@ export const getNetwork = () => {
 export const addNetwork = (data) => {
     return sendWebsocketMsg('tuntap/AddNetwork', data);
 }
+export const calcSubNetwork = (data) => {
+    return sendWebsocketMsg('tuntap/CalcSubNetwork', data);
+}
+
 
 export const getid = (machineid) => {
     return sendWebsocketMsg('tuntap/getid', machineid);
 }
 export const setid = (data) => {
     return sendWebsocketMsg('tuntap/setid', data);
+}
+export const getDiscoverys = () => {
+    return sendWebsocketMsg('tuntap/Discoverys');
 }

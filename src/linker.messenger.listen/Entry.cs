@@ -8,11 +8,16 @@ namespace linker.messenger.listen
         public static ServiceCollection AddListen(this ServiceCollection serviceCollection)
         {
             serviceCollection.AddSingleton<TcpServer>();
-            serviceCollection.AddSingleton<IWebApiServer,WebApiServer>();
+            serviceCollection.AddSingleton<IWebApiServer, WebApiServer>();
+
+            serviceCollection.AddSingleton<CountryTransfer>();
+
             return serviceCollection;
         }
         public static ServiceProvider UseListen(this ServiceProvider serviceProvider)
         {
+            CountryTransfer countryTransfer = serviceProvider.GetService<CountryTransfer>();
+
             TcpServer tcpServer = serviceProvider.GetService<TcpServer>();
             IWebApiServer webapiServer = serviceProvider.GetService<IWebApiServer>();
             IListenStore listenStore = serviceProvider.GetService<IListenStore>();
@@ -20,7 +25,7 @@ namespace linker.messenger.listen
             LoggerHelper.Instance.Info($"start server");
             try
             {
-                tcpServer.Start(listenStore.Port);
+                tcpServer.Start(listenStore.Port, listenStore.Ipv6);
             }
             catch (Exception ex)
             {
@@ -33,7 +38,7 @@ namespace linker.messenger.listen
                 LoggerHelper.Instance.Info($"start server web api");
                 try
                 {
-                    webapiServer.Start(listenStore.ApiPort);
+                    webapiServer.Start(listenStore.ApiPort, listenStore.Ipv6);
                 }
                 catch (Exception ex)
                 {

@@ -1,7 +1,4 @@
 ﻿using linker.libs.web;
-using linker.messenger.api;
-using linker.messenger.decenter;
-using linker.messenger.forward.proxy;
 using Microsoft.Extensions.DependencyInjection;
 namespace linker.messenger.forward
 {
@@ -14,9 +11,6 @@ namespace linker.messenger.forward
             serviceCollection.AddSingleton<ForwardTransfer>();
 
             serviceCollection.AddSingleton<ForwardClientMessenger>();
-
-            serviceCollection.AddSingleton<ForwardDecenter>();
-
 
             serviceCollection.AddSingleton<ForwardProxy>();
 
@@ -31,9 +25,6 @@ namespace linker.messenger.forward
 
             IMessengerResolver messengerResolver = serviceProvider.GetService<IMessengerResolver>();
             messengerResolver.AddMessenger(new List<IMessenger> { serviceProvider.GetService<ForwardClientMessenger>() });
-
-            DecenterClientTransfer decenterClientTransfer = serviceProvider.GetService<DecenterClientTransfer>();
-            decenterClientTransfer.AddDecenters(new List<IDecenter> { serviceProvider.GetService<ForwardDecenter>() });
 
             ForwardProxy forwardProxy= serviceProvider.GetService<ForwardProxy>();
 

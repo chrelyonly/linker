@@ -1,6 +1,6 @@
 ﻿using linker.libs.extends;
 using linker.libs.web;
-using linker.messenger.signin;
+using System.Threading.Tasks;
 namespace linker.messenger.flow.webapi
 {
     public sealed class WebApiCitysController : IWebApiController
@@ -12,9 +12,9 @@ namespace linker.messenger.flow.webapi
         {
             this.flowResolver = flowResolver;
         }
-        public Memory<byte> Handle(string query)
+        public  Task<Memory<byte>> Handle(string query)
         {
-            return flowResolver.GetCitys().ToJson().ToBytes();
+            return  Task.FromResult(flowResolver.GetCitys().ToJson().ToBytes().AsMemory());
         }
 
         public void Free()

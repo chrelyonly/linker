@@ -23,6 +23,9 @@ namespace linker.tunnel.transport
         /// 允许哪些端口协议
         /// </summary>
         public TunnelWanPortProtocolType AllowWanPortProtocolType { get; }
+
+        public TunnelType TunnelType { get; }
+
         /// <summary>
         /// 是否反向打洞
         /// </summary>
@@ -46,9 +49,14 @@ namespace linker.tunnel.transport
         public byte Order { get; }
 
         /// <summary>
+        /// 允许地址类型
+        /// </summary>
+        public bool EnableAddr { get; }
+
+        /// <summary>
         /// 收到连接
         /// </summary>
-        public Action<ITunnelConnection> OnConnected { get; set; }
+        public Action<ITunnelConnection, TunnelTransportInfo> OnConnected { get; set; }
 
         public void SetSSL(X509Certificate certificate);
 
@@ -116,6 +124,11 @@ namespace linker.tunnel.transport
         /// 固定端口，内网
         /// </summary>
         public int PortMapLan { get; set; }
+
+        /// <summary>
+        /// 预测的端口列表
+        /// </summary>
+        public int[] PredictPorts { get; set; } = [];
     }
 
     public sealed partial class TunnelTransportItemInfo
@@ -161,7 +174,23 @@ namespace linker.tunnel.transport
         /// 排序
         /// </summary>
         public byte Order { get; set; }
+
+        public Addrs Addr { get; set; } = Addrs.Ipv6 | Addrs.Ipv4 | Addrs.Lan;
+
+        public TunnelType TunnelType { get; set; }
+        public bool EnableAddr { get; set; }
+
+
+
     }
+
+    public enum Addrs : byte
+    {
+        Ipv6 = 1,
+        Ipv4 = 2,
+        Lan = 4,
+    }
+
 
     public sealed partial class TunnelTransportInfo
     {
@@ -205,21 +234,14 @@ namespace linker.tunnel.transport
         public uint FlowId { get; set; }
 
         /// <summary>
-        /// 标签
+        /// 配置
         /// </summary>
-        public string TransactionTag { get; set; }
+        public Dictionary<string, string> Configure { get; set; } = [];
 
         /// <summary>
         /// 目标ip列表
         /// </summary>
         public List<IPEndPoint> RemoteEndPoints { get; set; }
-    }
-
-
-    public sealed class TunnelExIPInfo
-    {
-        public IPAddress IP { get; set; }
-        public byte PrefixLength { get; set; }
     }
 
 

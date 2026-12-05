@@ -1,5 +1,4 @@
 ﻿using linker.libs;
-using Mono.Nat;
 using System.Net;
 
 namespace linker.tunnel.wanport
@@ -20,6 +19,14 @@ namespace linker.tunnel.wanport
         {
         }
 
+        public void AddProtocol(ITunnelWanPortProtocol protocol)
+        {
+            if (!tunnelWanPorts.Any(c => c.ProtocolType == protocol.ProtocolType))
+            {
+                tunnelWanPorts.Add(protocol);
+            }
+        }
+
         /// <summary>
         /// 获取外网端口
         /// </summary>
@@ -28,7 +35,7 @@ namespace linker.tunnel.wanport
         /// <returns></returns>
         public async Task<TunnelWanPortEndPoint> GetWanPortAsync(IPEndPoint server, TunnelWanPortProtocolType protocolType)
         {
-            var tunnelWanPort = tunnelWanPorts.FirstOrDefault(c => c.ProtocolType == protocolType);
+            var tunnelWanPort = tunnelWanPorts.FirstOrDefault(c => (c.ProtocolType & protocolType) == c.ProtocolType);
             if (tunnelWanPort == null)
             {
                 LoggerHelper.Instance.Error($"wan port protocol <{protocolType}> not found");

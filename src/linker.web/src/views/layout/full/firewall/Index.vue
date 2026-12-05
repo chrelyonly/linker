@@ -1,6 +1,6 @@
 <template>
     <div class="firewall-setting-wrap flex flex-column h-100">
-        <div class="inner">
+        <div class="inner h-100">
             <Firewall></Firewall>
         </div>
     </div>
@@ -25,12 +25,10 @@ export default {
 </script>
 <style lang="stylus" scoped>
 .firewall-setting-wrap {
-    padding: 1rem;
     box-sizing: border-box;
     font-size:1.3rem
 
     .inner {
-        padding: 1rem;
         width 100%;
         box-sizing: border-box;
     }

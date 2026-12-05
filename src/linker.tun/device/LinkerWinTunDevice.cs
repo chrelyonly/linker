@@ -1,6 +1,7 @@
 ﻿using linker.libs;
 using linker.libs.extends;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -24,6 +25,8 @@ namespace linker.tun.device
         private CancellationTokenSource tokenSource;
 
 
+        private const long ERROR_NO_MORE_ITEMS = 259L;
+        private long SPIN_TICKS = (long)(Stopwatch.Frequency * 50.0 / 1_000_000.0);
 
         public LinkerWinTunDevice()
         {
@@ -35,7 +38,6 @@ namespace linker.tun.device
             address = info.Address;
             prefixLength = info.PrefixLength;
 
-
             error = string.Empty;
             if (adapter != 0)
             {
@@ -46,21 +48,24 @@ namespace linker.tun.device
             if (info.Guid == Guid.Empty) info.Guid = Guid.Parse("771EF382-8718-5BC5-EBF0-A28B86142278");
             Guid guid = info.Guid;
 
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 5 && session == 0; i++)
             {
-                if (
-
-                        (adapter = WinTun.WintunCreateAdapter(name, name, ref guid)) == 0
-                        && (adapter = WinTun.WintunOpenAdapter(name)) == 0
-
-                    || (session = WinTun.WintunStartSession(adapter, 0x400000)) == 0
-                )
+                adapter = WinTun.WintunOpenAdapter(name);
+                if (adapter == 0)
+                {
+                    adapter = WinTun.WintunCreateAdapter(name, name, ref guid);
+                }
+                if (adapter == 0)
                 {
                     Shutdown();
                     Thread.Sleep(2000);
-                    continue;
                 }
-                break;
+                session = WinTun.WintunStartSession(adapter, 0x400000);
+                if (session == 0)
+                {
+                    Shutdown();
+                    Thread.Sleep(2000);
+                }
             }
             if (adapter == 0)
             {
@@ -73,7 +78,6 @@ namespace linker.tun.device
                 Shutdown();
                 return false;
             }
-
             waitHandle = WinTun.WintunGetReadWaitEvent(session);
             for (int i = 0; i < 5 && interfaceNumber == 0; i++)
             {
@@ -81,15 +85,15 @@ namespace linker.tun.device
                 {
                     AddIPV4();
                     //AddIPV6();
-
                     interfaceNumber = GetWindowsInterfaceNum();
                     tokenSource = new CancellationTokenSource();
 
+                    SetInterfaceMetric();
                     return true;
                 }
                 catch (Exception)
                 {
-                    Thread.Sleep(2000);
+                    Task.Delay(2000).Wait();
                 }
             }
             error = $"Failed to set adapter ip {Marshal.GetLastWin32Error()}";
@@ -184,12 +188,17 @@ namespace linker.tun.device
             }
         }
 
+        public void SetMssFix(int value = 0)
+        {
+
+        }
         public void SetMtu(int value)
         {
             CommandHelper.Windows(string.Empty, new string[] {
                 $"netsh interface ipv4 set subinterface {interfaceNumber}  mtu={value} store=persistent" ,
                  $"netsh interface ipv6 set subinterface {interfaceNumber}  mtu={value} store=persistent"
             });
+            CommandHelper.PowerShell($"Set-NetConnectionProfile -InterfaceAlias {Name} -NetworkCategory Private", [], out string error);
         }
 
         public void SetNat(out string error)
@@ -345,55 +354,43 @@ namespace linker.tun.device
 
 
         private readonly byte[] buffer = new byte[128 * 1024];
-        public unsafe byte[] Read(out int length)
+        public unsafe byte[] Read(out uint length)
         {
             length = 0;
-            if (session == 0) return Helper.EmptyArray;
-            for (; tokenSource.IsCancellationRequested == false;)
+            for (; session > 0 && tokenSource.IsCancellationRequested == false;)
             {
-                nint packetPtr = WinTun.WintunReceivePacket(session, out uint size);
-                length = (int)size;
-
+                nint packetPtr = WinTun.WintunReceivePacket(session, out length);
                 if (packetPtr != 0)
                 {
-                    new Span<byte>((byte*)packetPtr, length).CopyTo(buffer.AsSpan(4, length));
-                    length.ToBytes(buffer.AsSpan());
-                    WinTun.WintunReleaseReceivePacket(session, packetPtr);
+                    new Span<byte>((byte*)packetPtr, (int)length).CopyTo(buffer.AsSpan(4, (int)length));
+                    ((ushort)(length + 2)).ToBytes(buffer.AsSpan());
+                    buffer[2] = 0;
+                    buffer[3] = 0;
                     length += 4;
+                    WinTun.WintunReleaseReceivePacket(session, packetPtr);
                     return buffer;
                 }
-                else
+                int error = Marshal.GetLastWin32Error();
+                if (error != 0 && error != ERROR_NO_MORE_ITEMS)
                 {
-                    int error = Marshal.GetLastWin32Error();
-
-                    if (error == 0 || error == 259L)
-                    {
-                        WinTun.WaitForSingleObject(waitHandle, 0xFFFFFFFF);
-                    }
-                    else
-                    {
-                        return Helper.EmptyArray;
-                    }
+                    return Helper.EmptyArray;
                 }
+                WinTun.WaitForSingleObject(waitHandle, 0xFFFFFFFF);
             }
+
             return Helper.EmptyArray;
         }
+
         public unsafe bool Write(ReadOnlyMemory<byte> packet)
         {
-            if (session == 0 || tokenSource.IsCancellationRequested) return false;
-
-            nint packetPtr = WinTun.WintunAllocateSendPacket(session, (uint)packet.Length);
-            if (packetPtr != 0)
+            if (session > 0 && tokenSource.IsCancellationRequested == false)
             {
-                packet.Span.CopyTo(new Span<byte>((byte*)packetPtr, packet.Length));
-                WinTun.WintunSendPacket(session, packetPtr);
-                return true;
-            }
-            else
-            {
-                if (Marshal.GetLastWin32Error() == 111L)
+                nint packetPtr = WinTun.WintunAllocateSendPacket(session, (uint)packet.Length);
+                if (packetPtr != 0)
                 {
-                    return false;
+                    packet.Span.CopyTo(new Span<byte>((byte*)packetPtr, packet.Length));
+                    WinTun.WintunSendPacket(session, packetPtr);
+                    return true;
                 }
             }
             return false;
@@ -442,7 +439,7 @@ namespace linker.tun.device
             }
         }
 
-        public async Task<bool> CheckAvailable(bool order = false)
+        public Task<bool> CheckAvailable(bool order = false)
         {
             NetworkInterface[] interfaces = NetworkInterface.GetAllNetworkInterfaces();
 
@@ -455,9 +452,9 @@ namespace linker.tun.device
 
             if (networkInterface == null || firstIpv4 == null || firstIpv4.Address == null || firstIpv4.Address.Equals(address) == false)
             {
-                return false;
+                return Task.FromResult(false);
             }
-            return await Task.FromResult(true);
+            return Task.FromResult(true);
         }
         private void InterfaceOrder(NetworkInterface[] interfaces)
         {
@@ -493,6 +490,10 @@ namespace linker.tun.device
             }
         }
 
+        private void SetInterfaceMetric()
+        {
+            CommandHelper.Windows(string.Empty, [$"netsh interface ipv4 set interface \"{Name}\" metric=999"]);
+        }
     }
 }
 

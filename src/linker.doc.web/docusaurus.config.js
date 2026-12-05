@@ -9,7 +9,7 @@ import { themes as prismThemes } from 'prism-react-renderer';
 /** @type {import('@docusaurus/types').Config} */
 const config = {
     title: 'linker-doc',
-    tagline: 'linker、海内皆隔壁，天涯若比邻。',
+    tagline: '自由、自由、还是自由',
     favicon: 'img/favicon.ico',
 
     // Set the production url of your site here
@@ -45,16 +45,10 @@ const config = {
             ({
                 docs: {
                     sidebarPath: './sidebars.js',
-                    // Please change this to your repo.
-                    // Remove this to remove the "edit this page" links.
-                    //editUrl: 'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
                 },
                 blog: {
                     showReadingTime: true,
-                    // Please change this to your repo.
-                    // Remove this to remove the "edit this page" links.
-                    editUrl:
-                        'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
+                    editUrl:'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
                 },
                 theme: {
                     customCss: './src/css/custom.css',
@@ -66,8 +60,6 @@ const config = {
     themeConfig:
         /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
         ({
-            // Replace with your project's social card
-            image: 'img/docusaurus-social-card.jpg',
             navbar: {
                 title: 'linker-doc',
                 logo: {
@@ -75,19 +67,8 @@ const config = {
                     src: 'img/logo.png',
                 },
                 items: [
-                    {
-                        type: 'docSidebar',
-                        sidebarId: 'tutorialSidebar',
-                        position: 'left',
-                        label: 'linker文档',
-                    },
-                    { href: 'https://linker.snltty.com', label: 'linker官网', position: 'left' },
                     { href: 'https://blog.snltty.com', label: '博客', position: 'left' },
-                    {
-                        href: 'https://github.com/snltty/linker',
-                        label: 'GitHub',
-                        position: 'right',
-                    },
+                    { href: 'https://tun324.snltty.com', label: 'TUN转代理', position: 'left' }
                 ],
             },
             footer: {
@@ -101,6 +82,13 @@ const config = {
             prism: {
                 theme: prismThemes.github,
                 darkTheme: prismThemes.dracula,
+            },
+            announcementBar: {
+                id: 'support_us',
+                content: '<span style="font-size:14px;color:#f7033a;">可以在<a target="_blank" href="https://ifdian.net/a/snltty">【🔋爱发电】</a>对项目稍加支持，建议各位自建服务端</span>',
+                backgroundColor: '#f5f5f5',
+                textColor: '#ff0000',
+                isCloseable: false,
             },
         }),
 };

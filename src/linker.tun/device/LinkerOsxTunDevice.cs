@@ -1,7 +1,7 @@
 ﻿using linker.libs;
 using linker.libs.extends;
 using Microsoft.Win32.SafeHandles;
-using System.Buffers.Binary;
+using System;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -118,8 +118,10 @@ namespace linker.tun.device
 
             try
             {
+                Span<byte> gatewayBytes = stackalloc byte[4];
+                address.TryWriteBytes(gatewayBytes, out _);
+
                 // On macOS, the TUN interface gateway IP (usually .1)
-                byte[] gatewayBytes = address.GetAddressBytes();
                 gatewayBytes[3] = 1; // Set last octet to 1 (e.g., 10.18.18.1)
                 IPAddress gatewayAddr = new IPAddress(gatewayBytes);
 
@@ -129,7 +131,7 @@ namespace linker.tun.device
                 {
                     // Configure interface - use gateway as destination
                     $"sudo ifconfig {interfaceMac} {address} {gatewayAddr} netmask 255.255.255.255 up",
-                    $"sudo ifconfig {interfaceMac} mtu 1500",
+                    $"sudo ifconfig {interfaceMac} mtu 1420",
                     
                     // Enable IP forwarding
                     "sudo sysctl -w net.inet.ip.forwarding=1",
@@ -223,6 +225,10 @@ namespace linker.tun.device
             }
         }
 
+        public void SetMssFix(int value = 0)
+        {
+
+        }
         public void SetMtu(int value)
         {
             if (!string.IsNullOrEmpty(interfaceMac))
@@ -412,86 +418,54 @@ pass inet proto icmp all
         }
 
         private readonly byte[] buffer = new byte[65 * 1024];
+        private readonly byte[] writeBuffer = new byte[65 * 1024];
         private readonly object writeLockObj = new object();
 
-        public byte[] Read(out int length)
+        public byte[] Read(out uint length)
         {
             length = 0;
-            if (safeFileHandle == null || fsRead == null) return Helper.EmptyArray;
-
-            // UTUN: [AF(4) | IP(...)]
-            int n = fsRead.Read(buffer, 0, buffer.Length);
-            if (n < 5) return Helper.EmptyArray;
-
-            // AF header BIG-ENDIAN
-            uint af = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(0, 4));
-            if (af != 2u && af != 30u)  // AF_INET=2, AF_INET6=30
+            if (safeFileHandle == null || fsRead == null)
+            {
                 return Helper.EmptyArray;
+            }
 
-            int payloadLen = n - 4;
+            length = (uint)fsRead.Read(buffer.AsSpan(4));
 
-            // Your pipeline format: [LEN_LE(4) | IP]
-            BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(0, 4), payloadLen);
-            Buffer.BlockCopy(buffer, 4, buffer, 4, payloadLen);
+            bool hasAfHeader = length >= 4 && buffer[4] == 0 && buffer[5] == 0 && buffer[6] == 0 && (buffer[7] == 2 || buffer[7] == 30);
+            if (hasAfHeader)
+            {
+                length -= 4;
+                buffer.AsSpan(8, (int)length).CopyTo(buffer.AsSpan(4));
+            }
 
-            length = payloadLen + 4;
+            ((ushort)(length + 2)).ToBytes(buffer.AsSpan());
+            buffer[2] = 0;
+            buffer[3] = 0;
+
+            length += 4;
             return buffer;
         }
 
         public bool Write(ReadOnlyMemory<byte> packet)
         {
-            if (safeFileHandle == null || fsWrite == null) return false;
+            if (safeFileHandle == null || fsWrite == null || packet.Length == 0)
+            {
+                return false;
+            }
 
             lock (writeLockObj)
             {
                 try
                 {
-                    var span = packet.Span;
-                    if (span.Length < 1) return false;
+                    ReadOnlySpan<byte> span = packet.Span;
 
-                    ReadOnlySpan<byte> ipSpan;
+                    writeBuffer[0] = 0;
+                    writeBuffer[1] = 0;
+                    writeBuffer[2] = 0;
+                    writeBuffer[3] = (span[0] >> 4) == 6 ? (byte)30 : (byte)2;
+                    span.CopyTo(writeBuffer.AsSpan(4));
+                    fsWrite.Write(writeBuffer.AsSpan(0, span.Length + 4));
 
-                    // 1) UTUN frame? (AF header big-endian: 0x00000002 or 0x0000001E)
-                    if (span.Length >= 5)
-                    {
-                        uint afBe = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(0, 4));
-                        if (afBe == 2u || afBe == 30u)
-                        {
-                            // Already [AF_BE][IP] -> write directly
-                            fsWrite.Write(span);
-                            return true;
-                        }
-                    }
-
-                    // 2) Raw IP packet (first nibble 4 or 6)
-                    byte v = (byte)(span[0] >> 4);
-                    if (v == 4 || v == 6)
-                    {
-                        ipSpan = span; // [IP]
-                    }
-                    else
-                    {
-                        // 3) [LEN_LE][IP] frame
-                        if (span.Length < 5) return false;
-                        int payloadLen = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(0, 4));
-                        if (payloadLen <= 0 || payloadLen > span.Length - 4) return false;
-
-                        ipSpan = span.Slice(4, payloadLen);
-
-                        // Safety check
-                        byte v2 = (byte)(ipSpan[0] >> 4);
-                        if (v2 != 4 && v2 != 6) return false;
-                        v = v2;
-                    }
-
-                    uint af = (v == 6) ? 30u : 2u; // AF_INET6 / AF_INET
-
-                    // Create UTUN frame: [AF_BE(4)] + [IP]
-                    byte[] outBuf = new byte[4 + ipSpan.Length];
-                    BinaryPrimitives.WriteUInt32BigEndian(outBuf.AsSpan(0, 4), af);
-                    ipSpan.CopyTo(outBuf.AsSpan(4));
-
-                    fsWrite.Write(outBuf, 0, outBuf.Length);
                     fsWrite.Flush();
                     return true;
                 }
@@ -502,22 +476,22 @@ pass inet proto icmp all
             }
         }
 
-        public async Task<bool> CheckAvailable(bool order = false)
+        public Task<bool> CheckAvailable(bool order = false)
         {
             if (string.IsNullOrEmpty(interfaceMac))
-                return await Task.FromResult(false);
+                return Task.FromResult(false);
 
             try
             {
                 string output = CommandHelper.Osx(string.Empty, new string[] { $"ifconfig {interfaceMac}" });
-                return await Task.FromResult(output.Contains("UP") && output.Contains(address.ToString()));
+                return Task.FromResult(output.Contains("UP") && output.Contains(address.ToString()));
             }
             catch (Exception)
             {
-                return await Task.FromResult(false);
+                return Task.FromResult(false);
             }
         }
     }
 
-   
+
 }

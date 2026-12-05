@@ -13,6 +13,8 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new IPAddressFormatter());
             MemoryPackFormatterProvider.Register(new TunnelConnectionFormatter());
             MemoryPackFormatterProvider.Register(new ConnectionFormatter());
+            MemoryPackFormatterProvider.Register(new BitArrayFormatter());
+            
 
             MemoryPackFormatterProvider.Register(new SignInfoFormatter());
             MemoryPackFormatterProvider.Register(new SignCacheInfoFormatter());
@@ -30,7 +32,7 @@ namespace linker.messenger.serializer.memorypack
 
 
             MemoryPackFormatterProvider.Register(new SyncInfoFormatter());
-            MemoryPackFormatterProvider.Register(new Sync184InfoFormatter());
+            MemoryPackFormatterProvider.Register(new SyncInfoFormatter());
 
 
             MemoryPackFormatterProvider.Register(new TunnelTransportWanPortInfoFormatter());
@@ -40,9 +42,12 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new TunnelRouteLevelInfoFormatter());
             MemoryPackFormatterProvider.Register(new TunnelNetworkInfoFormatter());
             MemoryPackFormatterProvider.Register(new TunnelSetRouteLevelInfoFormatter());
+            MemoryPackFormatterProvider.Register(new TunnelRelayInfoFormatter());
+            
             MemoryPackFormatterProvider.Register(new TunnelInterfaceInfoFormatter());
             MemoryPackFormatterProvider.Register(new TunnelNetInfoFormatter());
             MemoryPackFormatterProvider.Register(new TunnelTransportItemSetInfoFormatter());
+            MemoryPackFormatterProvider.Register(new PortMappingInfoFormatter());
 
 
             MemoryPackFormatterProvider.Register(new DecenterSyncInfoFormatter());
@@ -56,49 +61,35 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new UpdaterClientInfo170Formatter());
             MemoryPackFormatterProvider.Register(new UpdaterInfoFormatter());
             MemoryPackFormatterProvider.Register(new UpdaterInfo170Formatter());
-            MemoryPackFormatterProvider.Register(new Updater184InfoFormatter());
-            MemoryPackFormatterProvider.Register(new Updater186InfoFormatter());
+            MemoryPackFormatterProvider.Register(new UpdaterInfo170Formatter());
+            MemoryPackFormatterProvider.Register(new UpdaterInfo170Formatter());
             MemoryPackFormatterProvider.Register(new UpdaterSyncInfoFormatter());
 
-            MemoryPackFormatterProvider.Register(new RelayTestInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayTestInfo170Formatter());
-            MemoryPackFormatterProvider.Register(new RelayTestInfo188Formatter());
-            MemoryPackFormatterProvider.Register(new RelayInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayInfo170Formatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeUpdateInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeUpdateInfo188Formatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeUpdateWrapInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeUpdateWrapInfo188Formatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeReportInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeReportInfo170Formatter());
-            MemoryPackFormatterProvider.Register(new RelayServerNodeReportInfo188Formatter());
+
+            MemoryPackFormatterProvider.Register(new NodeShareInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MastersRequestInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MasterConnInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MastersResponseInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MasterDenyStoreRequestInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MasterDenyStoreResponseInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MasterDenyStoreInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MasterDenyAddInfoFormatter());
+            MemoryPackFormatterProvider.Register(new MasterDenyDelInfoFormatter());
+
+
             MemoryPackFormatterProvider.Register(new RelayAskResultInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayAskResultInfo170Formatter());
             MemoryPackFormatterProvider.Register(new RelayCacheInfoFormatter());
             MemoryPackFormatterProvider.Register(new RelayMessageInfoFormatter());
+            MemoryPackFormatterProvider.Register(new RelayServerNodeReportInfoFormatter());
+            MemoryPackFormatterProvider.Register(new RelayServerNodeStoreInfoFormatter());
 
-            MemoryPackFormatterProvider.Register(new RelayTrafficUpdateInfoFormatter());
-            MemoryPackFormatterProvider.Register(new RelayCdkeyInfoFormatter());
-
-
-
-
-
-            MemoryPackFormatterProvider.Register(new CdkeyInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyStoreInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyPageRequestInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyPageResultInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyAddInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyDelInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyImportInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyTestResultInfoFormatter());
-            MemoryPackFormatterProvider.Register(new CdkeyOrderInfoFormatter());
-
+            MemoryPackFormatterProvider.Register(new RelayServerNodeReportInfoFormatterOld());
+            
 
             MemoryPackFormatterProvider.Register(new AccessUpdateInfoFormatter());
             MemoryPackFormatterProvider.Register(new AccessBitsUpdateInfoFormatter());
             MemoryPackFormatterProvider.Register(new AccessInfoFormatter());
-            MemoryPackFormatterProvider.Register(new AccessBotsInfoFormatter());
+            MemoryPackFormatterProvider.Register(new AccessBitsInfoFormatter());
             MemoryPackFormatterProvider.Register(new ApiPasswordUpdateInfoFormatter());
 
 
@@ -106,21 +97,15 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new Socks5InfoFormatter());
 
 
-            MemoryPackFormatterProvider.Register(new SForwardInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardAddInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardAddResultInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardAddForwardInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardRemoveForwardInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardProxyInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardCountInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardAddForwardInfo191Formatter());
-            MemoryPackFormatterProvider.Register(new SForwardAddInfo191Formatter());
-            MemoryPackFormatterProvider.Register(new SForwardInfo191Formatter());
-            MemoryPackFormatterProvider.Register(new SForwardServerNodeUpdateInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardServerNodeUpdateWrapInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardServerNodeReportInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardCdkeyInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardTrafficUpdateInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseAddInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseAddResultInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseAddForwardInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseRemoveForwardInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseProxyInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseServerNodeReportInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseServerNodeStoreInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseServerNodeReportInfoOldFormatter());
 
 
             MemoryPackFormatterProvider.Register(new ForwardInfoFormatter());
@@ -137,9 +122,9 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new RelayFlowItemInfoFormatter());
             MemoryPackFormatterProvider.Register(new RelayFlowRequestInfoFormatter());
             MemoryPackFormatterProvider.Register(new RelayFlowResponseInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardFlowItemInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardFlowRequestInfoFormatter());
-            MemoryPackFormatterProvider.Register(new SForwardFlowResponseInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseFlowItemInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseFlowRequestInfoFormatter());
+            MemoryPackFormatterProvider.Register(new ReverseFlowResponseInfoFormatter());
             MemoryPackFormatterProvider.Register(new ForwardFlowItemInfoFormatter());
             MemoryPackFormatterProvider.Register(new ForwardFlowRequestInfoFormatter());
             MemoryPackFormatterProvider.Register(new ForwardFlowResponseInfoFormatter());
@@ -158,7 +143,10 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new TuntapForwardTestInfoFormatter());
             MemoryPackFormatterProvider.Register(new TuntapLanInfoFormatter());
             MemoryPackFormatterProvider.Register(new LeaseInfoFormatter());
-
+            MemoryPackFormatterProvider.Register(new LeaseSubInfoFormatter());
+            MemoryPackFormatterProvider.Register(new TuntapFecProfileInfoFormatter());
+            MemoryPackFormatterProvider.Register(new DiscoveryProtocolSaveInfoFormatter());
+            
 
             MemoryPackFormatterProvider.Register(new PlanInfoFormatter());
             MemoryPackFormatterProvider.Register(new PlanGetInfoFormatter());
@@ -190,6 +178,7 @@ namespace linker.messenger.serializer.memorypack
             MemoryPackFormatterProvider.Register(new WhiteListDelInfoFormatter());
             MemoryPackFormatterProvider.Register(new WhiteListPageRequestInfoFormatter());
             MemoryPackFormatterProvider.Register(new WhiteListPageResultInfoFormatter());
+            MemoryPackFormatterProvider.Register(new WhiteListOrderStatusInfoFormatter());
 
             return serviceCollection;
         }

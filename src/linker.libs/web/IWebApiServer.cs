@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace linker.libs.web
 {
@@ -11,7 +12,7 @@ namespace linker.libs.web
         /// <summary>
         /// 开始
         /// </summary>
-        public void Start(int port);
+        public void Start(int port,bool ipv6 = false);
 
         public void AddController(IWebApiController controller);
         public void AddControllers(List<IWebApiController> controllers);
@@ -20,7 +21,7 @@ namespace linker.libs.web
     public interface IWebApiController
     {
         public string Path { get; }
-        public Memory<byte> Handle(string query);
+        public Task<Memory<byte>> Handle(string query);
         public void Free();
     }
 

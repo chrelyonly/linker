@@ -1,6 +1,7 @@
 ﻿using HidSharp;
 using linker.libs;
 using linker.libs.extends;
+using linker.messenger.decenter;
 using System.Net;
 using System.Net.Sockets;
 
@@ -8,11 +9,17 @@ namespace linker.messenger.wakeup
 {
     public sealed class WakeupTransfer
     {
+        public int Count => wakeupClientStore.Count();
+
         private readonly IWakeupClientStore wakeupClientStore;
         private readonly OperatingMultipleManager operatingMultipleManager = new OperatingMultipleManager();
-        public WakeupTransfer(IWakeupClientStore wakeupClientStore)
+        private readonly CounterDecenter counterDecenter;
+        public WakeupTransfer(IWakeupClientStore wakeupClientStore, CounterDecenter counterDecenter)
         {
             this.wakeupClientStore = wakeupClientStore;
+            this.counterDecenter = counterDecenter;
+
+            counterDecenter.SetValue("wakeup", Count);
         }
 
         public List<WakeupInfo> Get(WakeupSearchInfo info)
@@ -29,11 +36,13 @@ namespace linker.messenger.wakeup
         public bool Add(WakeupInfo info)
         {
             wakeupClientStore.Add(info);
+            counterDecenter.SetValue("wakeup", Count);
             return true;
         }
         public bool Remove(string id)
         {
             wakeupClientStore.Remove(id);
+            counterDecenter.SetValue("wakeup", Count);
             return true;
         }
 
@@ -68,12 +77,7 @@ namespace linker.messenger.wakeup
 
         public async Task<bool> Send(WakeupSendInfo info)
         {
-            if (operatingMultipleManager.StartOperation(info.Id) == false)
-            {
-                return false;
-            }
-
-            try
+            return await operatingMultipleManager.StartOperationAsync<bool>(info.Id, false, async () =>
             {
                 return info.Type switch
                 {
@@ -82,22 +86,19 @@ namespace linker.messenger.wakeup
                     WakeupType.Hid => await SendHid(info),
                     _ => false
                 };
-            }
-            catch (Exception)
-            {
-            }
-            finally
-            {
-                operatingMultipleManager.StopOperation(info.Id);
-            }
-            return false;
+            });
         }
         private bool SendWol(WakeupSendInfo info)
         {
             try
             {
+                if (string.IsNullOrWhiteSpace(info.Content))
+                {
+                    info.Content = "255.255.255.255";
+                }
+
                 //MAC地址格式：XX:XX:XX:XX:XX:XX 或者 XX-XX-XX-XX-XX-XX 或者 XXXXXXXXXXXX 转字节数组
-                ReadOnlySpan<char> macAddress = info.Value.AsSpan();
+                ReadOnlySpan<char> macAddress = info.Value.Trim().AsSpan();
                 Span<byte> macBytes = stackalloc byte[6];
                 int byteIndex = 0;
                 for (int i = 0; i < macAddress.Length && byteIndex < 6; i++)
@@ -125,7 +126,7 @@ namespace linker.messenger.wakeup
                 using UdpClient client = new UdpClient();
                 client.EnableBroadcast = true;
                 client.Client.WindowsUdpBug();
-                client.Send(magicPacket, new IPEndPoint(IPAddress.Parse("255.255.255.255"), 9));
+                client.Send(magicPacket, new IPEndPoint(IPAddress.Parse(info.Content.Trim()), 9));
             }
             catch (Exception ex)
             {
@@ -150,9 +151,9 @@ namespace linker.messenger.wakeup
         {
             try
             {
-                byte road = byte.Parse(info.Content);
+                byte road = byte.Parse(info.Content.Trim());
 
-                SerialDevice device = HidSharp.DeviceList.Local.GetSerialDevices().FirstOrDefault(c => c.DevicePath == info.Value);
+                SerialDevice device = HidSharp.DeviceList.Local.GetSerialDevices().FirstOrDefault(c => c.DevicePath == info.Value.Trim());
                 using SerialStream stream = device.Open();
 
                 stream.Write([0xA0, road, 0x01, (byte)(0xA0 + road + 0x01)]);
@@ -177,8 +178,8 @@ namespace linker.messenger.wakeup
         {
             try
             {
-                byte road = byte.Parse(info.Content);
-                HidDevice device = HidSharp.DeviceList.Local.GetHidDevices().FirstOrDefault(c => c.DevicePath == info.Value);
+                byte road = byte.Parse(info.Content.Trim());
+                HidDevice device = HidSharp.DeviceList.Local.GetHidDevices().FirstOrDefault(c => c.DevicePath == info.Value.Trim());
                 using HidStream stream = device.Open();
 
                 stream.Write([0x00, 0xA0, road, 0x01, (byte)(0xA0 + road + 0x01)]);

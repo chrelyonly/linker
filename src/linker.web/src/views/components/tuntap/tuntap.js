@@ -4,11 +4,10 @@ import { getTuntapInfo, refreshTuntap, subscribePing } from "@/apis/tuntap";
 const tuntapSymbol = Symbol();
 export const provideTuntap = () => {
     const tuntap = ref({
-        show: true,
         timer: 0,
         showEdit: false,
         current: null,
-        list: {},
+        list: null,
         hashcode: 0,
 
         showLease: false,
@@ -17,50 +16,83 @@ export const provideTuntap = () => {
         showRoutes:false,
         showFirewall:false,
         showWakeup:false,
+        network:'-',
+        networks:{}
     });
     provide(tuntapSymbol, tuntap);
 
-    const reg = /iphone|samsung|vivo|oppo|google|huawei|xiaomi|ios|android|windows|ubuntu|openwrt|armbian|archlinux|fedora|centos|rocky|alpine|debian|linux|docker/g;
+    const reg = /pve|ikuai|fnos|iphone|samsung|vivo|oppo|google|huawei|xiaomi|ios|android|windows|ubuntu|openwrt|armbian|archlinux|fedora|centos|rocky|alpine|debian|linux|docker/g;
 
-    const _getTuntapInfo = () => {
-        clearTimeout(tuntap.value.timer);
-        getTuntapInfo(tuntap.value.hashcode.toString()).then((res) => {
-            tuntap.value.hashcode = res.HashCode;
-            if (res.List) {
-                for (let j in res.List) {
-                    const systemStr = res.List[j].SystemInfo.toLowerCase();
+    const tuntapDataFn = () => {
+        return new Promise((resolve, reject) => { 
+            getTuntapInfo(tuntap.value.hashcode.toString()).then((res) => {
 
-                    const match =[...new Set(systemStr.match(reg))];
-                    Object.assign(res.List[j], {
-                        running: res.List[j].Status == 2,
-                        loading: res.List[j].Status == 1,
-                        systems: match
-                    });
+                subscribePing();
+                tuntap.value.hashcode = res.HashCode;
+
+                tuntap.value.networks = [{value:'-',label:'-'}].concat(res.Network.Subs.filter(c=>c.IP != '0.0.0.0').map(c=>{
+                    return {
+                        value:c.Name,
+                        label:`${c.Name} : ${c.IP}/${c.PrefixLength}`
+                    }
+                }));
+
+                if (res.List) {
+                    for (let j in res.List) {
+                        const systemStr = res.List[j].SystemInfo.toLowerCase();
+                        const match =[...new Set(systemStr.match(reg))];
+                        Object.assign(res.List[j], {
+                            running: res.List[j].Status == 2,
+                            loading: res.List[j].Status == 1,
+                            systems: match,
+                        });
+                    }
+                    tuntap.value.list = res.List;
+                    resolve(true);
+                    return;
                 }
-                tuntap.value.list = res.List;
-            }
-            tuntap.value.timer = setTimeout(_getTuntapInfo, 1100);
-            subscribePing();
-        }).catch((e) => {
-            tuntap.value.timer = setTimeout(_getTuntapInfo, 1100);
+                tuntap.value.list = [];
+                resolve(false);
+            }).catch((e) => {
+                resolve(false);
+            });
         });
-    }
-    const handleTuntapEdit = (_tuntap) => {
-        tuntap.value.current = _tuntap;
-        tuntap.value.showEdit = true;
-
-    }
-    const handleTuntapRefresh = () => {
+    }  
+    const tuntapRefreshFn = () => {
         refreshTuntap();
     }
-    const clearTuntapTimeout = () => {
-        clearTimeout(tuntap.value.timer);
-        tuntap.value.timer = 0;
+    const padLeft = (numStr) => {
+        if(numStr.length == 3) return numStr;
+        if(numStr.length == 1) return `00${numStr}`;
+        if(numStr.length == 2) return `0${numStr}`;
+        return numStr;
+    }
+    const tuntapProcessFn = (device,json) => { 
+        if(! tuntap.value.list) return;
+
+        const value = tuntap.value.list[device.MachineId];
+        Object.assign(json,{
+            hook_tuntap:  value,
+            hook_tuntap_sort: (value || {IP:'255.255.255.255'}).IP.split('.').map(c=>padLeft(c)).join('.'),
+            hook_tuntap_load:true
+        });
     }
     const getTuntapMachines = (name) => {
-        return Object.values(tuntap.value.list)
+        let result = [];
+        if(name){
+            result = result.concat(Object.values(tuntap.value.list)
             .filter(c => c.IP.indexOf(name) >= 0 || (c.Lans.filter(d => d.IP.indexOf(name) >= 0).length > 0))
-            .map(c => c.MachineId);
+            .map(c => c.MachineId))
+        }
+        if(tuntap.value.network != '-'){
+            result = result.concat(Object.values(tuntap.value.list)
+            .filter(c => c.NetworkName == tuntap.value.network)
+            .map(c => c.MachineId));
+        }
+        if(name || tuntap.value.network != '-' && result.length == 0){
+            result = ['-'];
+        }
+        return result;
     }
     const sortTuntapIP = (asc) => {
         const sort = Object.values(tuntap.value.list).filter(c => c.IP).sort((a, b) => {
@@ -79,7 +111,7 @@ export const provideTuntap = () => {
 
 
     return {
-        tuntap, _getTuntapInfo, handleTuntapEdit, handleTuntapRefresh, clearTuntapTimeout, getTuntapMachines, sortTuntapIP
+        tuntap, tuntapDataFn, tuntapProcessFn, tuntapRefreshFn, getTuntapMachines, sortTuntapIP
     }
 }
 

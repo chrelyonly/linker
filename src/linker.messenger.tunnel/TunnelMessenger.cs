@@ -2,6 +2,9 @@
 using linker.tunnel.transport;
 using linker.libs;
 using linker.messenger.signin;
+using linker.messenger.tunnel.client;
+using linker.upnp;
+using System.Net.Sockets;
 
 namespace linker.messenger.tunnel
 {
@@ -15,14 +18,18 @@ namespace linker.messenger.tunnel
         private readonly ISerializer serializer;
         private readonly ITunnelClientStore tunnelClientStore;
         private readonly TunnelNetworkTransfer tunnelNetworkTransfer;
+        private readonly ITunnelMessengerAdapter tunnelMessengerAdapter;
 
-        public TunnelClientMessenger(TunnelTransfer tunnel, IMessengerSender messengerSender, ISerializer serializer, ITunnelClientStore tunnelClientStore, TunnelNetworkTransfer tunnelNetworkTransfer)
+        public TunnelClientMessenger(TunnelTransfer tunnel, IMessengerSender messengerSender,
+            ISerializer serializer, ITunnelClientStore tunnelClientStore,
+            TunnelNetworkTransfer tunnelNetworkTransfer, ITunnelMessengerAdapter tunnelMessengerAdapter)
         {
             this.tunnel = tunnel;
             this.messengerSender = messengerSender;
             this.serializer = serializer;
             this.tunnelClientStore = tunnelClientStore;
             this.tunnelNetworkTransfer = tunnelNetworkTransfer;
+            this.tunnelMessengerAdapter = tunnelMessengerAdapter;
         }
 
         [MessengerId((ushort)TunnelMessengerIds.Begin)]
@@ -94,26 +101,65 @@ namespace linker.messenger.tunnel
         [MessengerId((ushort)TunnelMessengerIds.RouteLevel)]
         public async Task RouteLevel(IConnection connection)
         {
-            TunnelSetRouteLevelInfo tunnelTransportFileConfigInfo = serializer.Deserialize<TunnelSetRouteLevelInfo>(connection.ReceiveRequestWrap.Payload.Span);
-            await tunnelClientStore.SetRouteLevelPlus(tunnelTransportFileConfigInfo.RouteLevelPlus).ConfigureAwait(false);
-            await tunnelClientStore.SetPortMap(tunnelTransportFileConfigInfo.PortMapLan, tunnelTransportFileConfigInfo.PortMapWan).ConfigureAwait(false);
+            TunnelSetRouteLevelInfo tunnelSetRouteLevelInfo = serializer.Deserialize<TunnelSetRouteLevelInfo>(connection.ReceiveRequestWrap.Payload.Span);
+            await tunnelClientStore.SetRouteLevelPlus(tunnelSetRouteLevelInfo.RouteLevelPlus).ConfigureAwait(false);
+            await tunnelClientStore.SetPortMap(tunnelSetRouteLevelInfo.PortMapLan, tunnelSetRouteLevelInfo.PortMapWan).ConfigureAwait(false);
+            await tunnelClientStore.SetInIp(tunnelSetRouteLevelInfo.InIp).ConfigureAwait(false);
+            await tunnelClientStore.SetMesh(tunnelSetRouteLevelInfo.Mesh).ConfigureAwait(false);
+            tunnelNetworkTransfer.Refresh();
         }
 
         [MessengerId((ushort)TunnelMessengerIds.Network)]
         public void Network(IConnection connection)
         {
-            connection.Write(serializer.Serialize(tunnelNetworkTransfer.GetLocalNetwork()));
+            connection.Write(serializer.Serialize(tunnelNetworkTransfer.GetNetwork()));
         }
 
         [MessengerId((ushort)TunnelMessengerIds.TransportGet)]
         public async Task TransportGet(IConnection connection)
         {
-            connection.Write(serializer.Serialize(await tunnelClientStore.GetTunnelTransports()));
+            string machineid = serializer.Deserialize<string>(connection.ReceiveRequestWrap.Payload.Span);
+            connection.Write(serializer.Serialize(await tunnelMessengerAdapter.GetTunnelTransports(machineid)));
         }
         [MessengerId((ushort)TunnelMessengerIds.TransportSet)]
         public async Task TransportSet(IConnection connection)
         {
-            await tunnelClientStore.SetTunnelTransports(serializer.Deserialize<List<TunnelTransportItemInfo>>(connection.ReceiveRequestWrap.Payload.Span));
+            TunnelTransportItemSetInfo info = serializer.Deserialize<TunnelTransportItemSetInfo>(connection.ReceiveRequestWrap.Payload.Span);
+            await tunnelMessengerAdapter.SetTunnelTransports(info.MachineId, info.Data);
+            connection.Write(Helper.TrueArray);
+        }
+
+        [MessengerId((ushort)TunnelMessengerIds.UpnpGet)]
+        public async Task UpnpGet(IConnection connection)
+        {
+            uint requestid = connection.ReceiveRequestWrap.RequestId;
+            connection.Write(serializer.Serialize(tunnelNetworkTransfer.GetMapping()));
+        }
+
+        [MessengerId((ushort)TunnelMessengerIds.UpnpGetLocal)]
+        public async Task UpnpGetLocal(IConnection connection)
+        {
+            connection.Write(serializer.Serialize(tunnelNetworkTransfer.GetMappingLocal()));
+        }
+
+        [MessengerId((ushort)TunnelMessengerIds.UpnpAdd)]
+        public async Task UpnpAdd(IConnection connection)
+        {
+            KeyValuePair<string, PortMappingInfo> info = serializer.Deserialize<KeyValuePair<string, PortMappingInfo>>(connection.ReceiveRequestWrap.Payload.Span);
+            _ = tunnelNetworkTransfer.AddMapping(info.Value).ConfigureAwait(false);
+        }
+        [MessengerId((ushort)TunnelMessengerIds.UpnpDel)]
+        public async Task UpnpDel(IConnection connection)
+        {
+            KeyValuePair<string, KeyValuePair<int, ProtocolType>> info = serializer.Deserialize<KeyValuePair<string, KeyValuePair<int, ProtocolType>>>(connection.ReceiveRequestWrap.Payload.Span);
+            _ = tunnelNetworkTransfer.DelMapping(info.Value.Key, info.Value.Value).ConfigureAwait(false);
+        }
+
+
+        [MessengerId((ushort)TunnelMessengerIds.BindIps)]
+        public void BindIps(IConnection connection)
+        {
+            connection.Write(serializer.Serialize(NetworkHelper.GetIPV4()));
         }
     }
 
@@ -270,7 +316,8 @@ namespace linker.messenger.tunnel
                 _ = messengerSender.SendReply(new MessageRequestWrap
                 {
                     Connection = to.Connection,
-                    MessengerId = (ushort)TunnelMessengerIds.TransportGet
+                    MessengerId = (ushort)TunnelMessengerIds.TransportGet,
+                    Payload = serializer.Serialize(connection.Id)
                 }).ContinueWith(async (result) =>
                 {
                     if (result.Result.Code == MessageResponeCodes.OK && result.Result.Data.Length > 0)
@@ -282,7 +329,7 @@ namespace linker.messenger.tunnel
                             RequestId = requestid,
                         }, (ushort)TunnelMessengerIds.TransportGetForward).ConfigureAwait(false);
                     }
-                });
+                }).ConfigureAwait(false);
             }
         }
         [MessengerId((ushort)TunnelMessengerIds.TransportSetForward)]
@@ -292,11 +339,12 @@ namespace linker.messenger.tunnel
             if (signCaching.TryGet(connection.Id, info.MachineId, out SignCacheInfo from, out SignCacheInfo to))
             {
                 uint requestid = connection.ReceiveRequestWrap.RequestId;
+                info.MachineId = connection.Id;
                 _ = messengerSender.SendReply(new MessageRequestWrap
                 {
                     Connection = to.Connection,
                     MessengerId = (ushort)TunnelMessengerIds.TransportSet,
-                    Payload = serializer.Serialize(info.Data)
+                    Payload = serializer.Serialize(info)
                 }).ContinueWith(async (result) =>
                 {
                     if (result.Result.Code == MessageResponeCodes.OK && result.Result.Data.Length > 0)
@@ -307,6 +355,138 @@ namespace linker.messenger.tunnel
                             Payload = result.Result.Data,
                             RequestId = requestid,
                         }, (ushort)TunnelMessengerIds.TransportSetForward).ConfigureAwait(false);
+                    }
+                });
+            }
+        }
+
+
+        [MessengerId((ushort)TunnelMessengerIds.UpnpGetForward)]
+        public void UpnpGetForward(IConnection connection)
+        {
+            try
+            {
+                string machineid = serializer.Deserialize<string>(connection.ReceiveRequestWrap.Payload.Span);
+                if (signCaching.TryGet(connection.Id, machineid, out SignCacheInfo from, out SignCacheInfo to))
+                {
+                    uint requestid = connection.ReceiveRequestWrap.RequestId;
+                    _ = messengerSender.SendReply(new MessageRequestWrap
+                    {
+                        Connection = to.Connection,
+                        MessengerId = (ushort)TunnelMessengerIds.UpnpGet,
+                    }).ContinueWith(async (result) =>
+                    {
+                        if (result.Result.Code == MessageResponeCodes.OK && result.Result.Data.Length > 0)
+                        {
+                            await messengerSender.ReplyOnly(new MessageResponseWrap
+                            {
+                                Connection = connection,
+                                Payload = result.Result.Data,
+                                RequestId = requestid,
+                            }, (ushort)TunnelMessengerIds.UpnpGetForward).ConfigureAwait(false);
+                        }
+                    });
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+        [MessengerId((ushort)TunnelMessengerIds.UpnpGetLocalForward)]
+        public void UpnpGetLocalForward(IConnection connection)
+        {
+            string machineid = serializer.Deserialize<string>(connection.ReceiveRequestWrap.Payload.Span);
+            if (signCaching.TryGet(connection.Id, machineid, out SignCacheInfo from, out SignCacheInfo to))
+            {
+                uint requestid = connection.ReceiveRequestWrap.RequestId;
+                _ = messengerSender.SendReply(new MessageRequestWrap
+                {
+                    Connection = to.Connection,
+                    MessengerId = (ushort)TunnelMessengerIds.UpnpGetLocal,
+                }).ContinueWith(async (result) =>
+                {
+                    if (result.Result.Code == MessageResponeCodes.OK && result.Result.Data.Length > 0)
+                    {
+                        await messengerSender.ReplyOnly(new MessageResponseWrap
+                        {
+                            Connection = connection,
+                            Payload = result.Result.Data,
+                            RequestId = requestid,
+                        }, (ushort)TunnelMessengerIds.UpnpGetLocalForward).ConfigureAwait(false);
+                    }
+                });
+            }
+        }
+        [MessengerId((ushort)TunnelMessengerIds.UpnpAddForward)]
+        public void UpnpAddForward(IConnection connection)
+        {
+            KeyValuePair<string, PortMappingInfo> info = serializer.Deserialize<KeyValuePair<string, PortMappingInfo>>(connection.ReceiveRequestWrap.Payload.Span);
+            if (signCaching.TryGet(connection.Id, info.Key, out SignCacheInfo from, out SignCacheInfo to))
+            {
+                uint requestid = connection.ReceiveRequestWrap.RequestId;
+                _ = messengerSender.SendReply(new MessageRequestWrap
+                {
+                    Connection = to.Connection,
+                    MessengerId = (ushort)TunnelMessengerIds.UpnpAdd,
+                    Payload = connection.ReceiveRequestWrap.Payload
+                }).ContinueWith(async (result) =>
+                {
+                    await messengerSender.ReplyOnly(new MessageResponseWrap
+                    {
+                        Connection = connection,
+                        Payload = Helper.TrueArray,
+                        RequestId = requestid,
+                    }, (ushort)TunnelMessengerIds.UpnpAddForward).ConfigureAwait(false);
+                });
+            }
+        }
+        [MessengerId((ushort)TunnelMessengerIds.UpnpDelForward)]
+        public void UpnpDelForward(IConnection connection)
+        {
+            KeyValuePair<string, KeyValuePair<int, ProtocolType>> info = serializer.Deserialize<KeyValuePair<string, KeyValuePair<int, ProtocolType>>>(connection.ReceiveRequestWrap.Payload.Span);
+            if (signCaching.TryGet(connection.Id, info.Key, out SignCacheInfo from, out SignCacheInfo to))
+            {
+                uint requestid = connection.ReceiveRequestWrap.RequestId;
+                _ = messengerSender.SendReply(new MessageRequestWrap
+                {
+                    Connection = to.Connection,
+                    MessengerId = (ushort)TunnelMessengerIds.UpnpDel,
+                    Payload = connection.ReceiveRequestWrap.Payload
+                }).ContinueWith(async (result) =>
+                {
+                    await messengerSender.ReplyOnly(new MessageResponseWrap
+                    {
+                        Connection = connection,
+                        Payload = Helper.TrueArray,
+                        RequestId = requestid,
+                    }, (ushort)TunnelMessengerIds.UpnpDelForward).ConfigureAwait(false);
+                });
+            }
+        }
+
+
+
+        [MessengerId((ushort)TunnelMessengerIds.BindIpsForward)]
+        public void BindIpsForward(IConnection connection)
+        {
+            string machineid = serializer.Deserialize<string>(connection.ReceiveRequestWrap.Payload.Span);
+            if (signCaching.TryGet(connection.Id, machineid, out SignCacheInfo from, out SignCacheInfo to))
+            {
+                uint requestid = connection.ReceiveRequestWrap.RequestId;
+                _ = messengerSender.SendReply(new MessageRequestWrap
+                {
+                    Connection = to.Connection,
+                    MessengerId = (ushort)TunnelMessengerIds.BindIps,
+                }).ContinueWith(async (result) =>
+                {
+                    if (result.Result.Code == MessageResponeCodes.OK && result.Result.Data.Length > 0)
+                    {
+                        await messengerSender.ReplyOnly(new MessageResponseWrap
+                        {
+                            Connection = connection,
+                            Payload = result.Result.Data,
+                            RequestId = requestid,
+                        }, (ushort)TunnelMessengerIds.BindIpsForward).ConfigureAwait(false);
                     }
                 });
             }

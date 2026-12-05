@@ -1,44 +1,94 @@
 ﻿using linker.libs;
 using linker.libs.extends;
+using linker.libs.timer;
+using linker.messenger.signin;
 using linker.tunnel;
 using linker.tunnel.connection;
+using linker.tunnel.transport;
 using System.Collections.Concurrent;
-using linker.messenger.relay.client;
-using linker.messenger.pcp;
-using linker.messenger.signin;
-using linker.libs.timer;
-using System.Net;
+using System.Reflection.PortableExecutable;
 
 namespace linker.messenger.channel
 {
-    public class Channel
+    public sealed class ChannelConnectionCaching
     {
         public VersionManager Version { get; } = new VersionManager();
+        public ConcurrentDictionary<string, ConcurrentDictionary<string, ITunnelConnection>> Connections { get; } = new();
+
+        public ConcurrentDictionary<string, ITunnelConnection> this[string transactionId]
+        {
+            get
+            {
+                if (Connections.TryGetValue(transactionId, out ConcurrentDictionary<string, ITunnelConnection> _connections) == false)
+                {
+                    _connections = new ConcurrentDictionary<string, ITunnelConnection>();
+                    Connections.TryAdd(transactionId, _connections);
+                }
+                return _connections;
+            }
+        }
+
+        public bool TryGetValue(string machineId, string transactionId, out ITunnelConnection connection)
+        {
+            connection = null;
+            if (Connections.TryGetValue(transactionId, out ConcurrentDictionary<string, ITunnelConnection> _connections))
+            {
+                return _connections.TryGetValue(machineId, out connection);
+            }
+            return false;
+        }
+        public ITunnelConnection Add(ITunnelConnection connection)
+        {
+            if (Connections.TryGetValue(connection.TransactionId, out ConcurrentDictionary<string, ITunnelConnection> _connections) == false)
+            {
+                _connections = new ConcurrentDictionary<string, ITunnelConnection>();
+                Connections.TryAdd(connection.TransactionId, _connections);
+            }
+            _connections.AddOrUpdate(connection.RemoteMachineId, connection, (a, b) => connection);
+            Version.Increment();
+            return connection;
+        }
+        public void Remove(string machineId, string transactionId)
+        {
+            if (Connections.TryGetValue(transactionId, out ConcurrentDictionary<string, ITunnelConnection> _connections))
+            {
+                if (_connections.TryRemove(machineId, out ITunnelConnection _connection))
+                {
+                    try
+                    {
+                        _connection.Dispose();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    Version.Increment();
+                }
+            }
+        }
+    }
+
+    public class Channel
+    {
+        public VersionManager Version => channelConnectionCaching.Version;
+        public ConcurrentDictionary<string, ITunnelConnection> Connections => channelConnectionCaching[TransactionId];
+
         protected virtual string TransactionId { get; }
-        protected readonly ConcurrentDictionary<string, ITunnelConnection> connections = new ConcurrentDictionary<string, ITunnelConnection>();
 
         private readonly TunnelTransfer tunnelTransfer;
-        private readonly RelayClientTransfer relayTransfer;
-        private readonly PcpTransfer pcpTransfer;
         private readonly SignInClientTransfer signInClientTransfer;
         private readonly ISignInClientStore signInClientStore;
-        private readonly IRelayClientStore relayClientStore;
+        private readonly ChannelConnectionCaching channelConnectionCaching;
+        private readonly OperatingMultipleManager operatingMultipleManager = new OperatingMultipleManager();
 
-        public Channel(TunnelTransfer tunnelTransfer, RelayClientTransfer relayTransfer, PcpTransfer pcpTransfer, SignInClientTransfer signInClientTransfer, ISignInClientStore signInClientStore, IRelayClientStore relayClientStore)
+
+        public Channel(TunnelTransfer tunnelTransfer,
+            SignInClientTransfer signInClientTransfer, ISignInClientStore signInClientStore, ChannelConnectionCaching channelConnectionCaching)
         {
             this.tunnelTransfer = tunnelTransfer;
-            this.relayTransfer = relayTransfer;
-            this.pcpTransfer = pcpTransfer;
             this.signInClientTransfer = signInClientTransfer;
             this.signInClientStore = signInClientStore;
-            this.relayClientStore = relayClientStore;
-
-            //监听打洞成功
+            this.channelConnectionCaching = channelConnectionCaching;
             tunnelTransfer.SetConnectedCallback(TransactionId, OnConnected);
-            //监听中继成功
-            relayTransfer.SetConnectedCallback(TransactionId, OnConnected);
-            //监听节点中继成功回调
-            pcpTransfer.SetConnectedCallback(TransactionId, OnConnected);
 
         }
         public virtual void Add(ITunnelConnection connection)
@@ -47,164 +97,111 @@ namespace linker.messenger.channel
         protected virtual void Connected(ITunnelConnection connection)
         {
         }
-        private void OnConnected(ITunnelConnection connection)
+        private void OnConnected(ITunnelConnection connection, TunnelTransportInfo info)
         {
             if (connection == null) return;
 
             if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG)
                 LoggerHelper.Instance.Warning($"{TransactionId} add connection {connection.GetHashCode()} {connection.ToJson()}");
 
-            if (connections.TryGetValue(connection.RemoteMachineId, out ITunnelConnection connectionOld) && connection.Equals(connectionOld) == false)
+            if (channelConnectionCaching.TryGetValue(connection.RemoteMachineId, TransactionId, out ITunnelConnection connectionOld) && connection.Equals(connectionOld) == false)
             {
-                connections.AddOrUpdate(connection.RemoteMachineId, connection, (a, b) => connection);
                 TimerHelper.SetTimeout(connectionOld.Dispose, 5000);
             }
-            else
-            {
-                connections.AddOrUpdate(connection.RemoteMachineId, connection, (a, b) => connection);
-            }
+            connection = channelConnectionCaching.Add(connection);
             Version.Increment();
 
             Connected(connection);
             Add(connection);
-            pcpTransfer.AddConnection(connection);
         }
 
+        protected async ValueTask<ITunnelConnection> ConnectTunnel(string machineId, Dictionary<string, string> configures)
+        {
+            if (channelConnectionCaching.TryGetValue(machineId, TransactionId, out ITunnelConnection connection) && connection.Connected)
+            {
+                return connection;
+            }
 
-        protected virtual async ValueTask<bool> WaitAsync(string machineId)
-        {
-            await ValueTask.CompletedTask;
-            return true;
+            if (await HasContinute(machineId).ConfigureAwait(false))
+            {
+                return connection;
+            }
+
+            await WithRelayASync(machineId, () => DoRelay(machineId, configures)).ConfigureAwait(false);
+            await WithP2pASync(machineId, () => DoP2P(machineId, configures)).ConfigureAwait(false);
+            return null;
         }
-        protected virtual void WaitRelease(string machineId)
-        {
-        }
-        protected async ValueTask<ITunnelConnection> ConnectTunnel(string machineId, TunnelProtocolType denyProtocols)
+        private async Task<bool> HasContinute(string machineId)
         {
             if (signInClientStore.Id == machineId)
             {
-                return null;
+                return true;
             }
-            //之前这个客户端已经连接过
-            if (connections.TryGetValue(machineId, out ITunnelConnection connection) && connection.Connected)
+            if (await signInClientTransfer.GetOnline(machineId).ConfigureAwait(false) == false)
             {
-                return connection;
+                return true;
             }
-            try
-            {
-                //锁
-                if (await WaitAsync(machineId).ConfigureAwait(false) == false)
-                {
-                    return null;
-                }
-
-                //获得锁再次看看之前有没有连接成功
-                if (connections.TryGetValue(machineId, out connection) && connection.Connected)
-                {
-                    return connection;
-                }
-                //不在线就不必连了
-                if (await signInClientTransfer.GetOnline(machineId).ConfigureAwait(false) == false)
-                {
-                    return null;
-                }
-
-                connection = await RelayAndP2P(machineId, denyProtocols).ConfigureAwait(false);
-
-                if (connection != null)
-                {
-                    connections.AddOrUpdate(machineId, connection, (a, b) => connection);
-                }
-
-            }
-            catch (Exception)
-            {
-            }
-            finally
-            {
-                WaitRelease(machineId);
-            }
-
-            return connection;
+            return false;
         }
-        private async Task<ITunnelConnection> RelayAndP2P(string machineId, TunnelProtocolType denyProtocols)
+        private async Task<bool> WithRelayASync(string machineId, Func<Task> action)
         {
-            //中继
-            if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG) LoggerHelper.Instance.Debug($"{TransactionId} relay to {machineId}");
-            ITunnelConnection connection = await relayTransfer.ConnectAsync(signInClientStore.Id, machineId, TransactionId, denyProtocols).ConfigureAwait(false);
+            if (operatingMultipleManager.StartOperation($"{machineId}@{TransactionId}@relay"))
+            {
+                _ = action().ContinueWith((result) =>
+                {
+                    operatingMultipleManager.StopOperation($"{machineId}@{TransactionId}@relay");
+
+                }).ConfigureAwait(false);
+                return true;
+            }
+            return false;
+        }
+        private async Task<bool> WithP2pASync(string machineId, Func<Task> action)
+        {
+            if (operatingMultipleManager.StartOperation($"{machineId}@{TransactionId}@p2p"))
+            {
+                _ = action().ContinueWith((result) =>
+                {
+                    operatingMultipleManager.StopOperation($"{machineId}@{TransactionId}@p2p");
+
+                }).ConfigureAwait(false);
+                return true;
+            }
+            return false;
+        }
+        private async Task DoRelay(string machineId, Dictionary<string, string> configures)
+        {
+            configures["flag"] = "relay";
+            ITunnelConnection connection = await tunnelTransfer.ConnectAsync(machineId, TransactionId, configures, tunnelTypes: [TunnelType.Relay]).ConfigureAwait(false);
             if (connection != null)
             {
-                if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG) LoggerHelper.Instance.Debug($"{TransactionId} relay success,{connection.ToString()}");
+                channelConnectionCaching.Add(connection);
             }
-
-            //正在后台打洞
-            if (tunnelTransfer.IsBackground(machineId, TransactionId))
-            {
-                return connection;
-            }
-
+        }
+        private async Task DoP2P(string machineId, Dictionary<string, string> configures)
+        {
+            configures["flag"] = "default";
+            ITunnelConnection connection = await tunnelTransfer.ConnectAsync(machineId, TransactionId, configures, exTunnelTypes: [TunnelType.Relay]).ConfigureAwait(false);
             if (connection != null)
             {
-                //后台打洞
-                tunnelTransfer.StartBackground(machineId, TransactionId, denyProtocols, () =>
+                channelConnectionCaching.Add(connection);
+            }
+            if (connection != null && connection.Type != TunnelType.P2P)
+            {
+                tunnelTransfer.StartBackground(machineId, TransactionId, configures, () =>
                 {
-                    return connections.TryGetValue(machineId, out ITunnelConnection connection) && connection.Connected && connection.Type == TunnelType.P2P;
-                }, async (_connection) =>
+                    return channelConnectionCaching.TryGetValue(machineId, TransactionId, out ITunnelConnection _connection)
+                    && _connection.Connected
+                    && _connection.Type == TunnelType.P2P;
+
+                }, (_connection) =>
                 {
-                    //后台打洞失败，pcp
-                    if (_connection == null)
+                    if (_connection != null)
                     {
-                        await pcpTransfer.ConnectAsync(machineId, TransactionId, denyProtocols).ConfigureAwait(false);
+                        channelConnectionCaching.Add(_connection);
                     }
-                }, 3, 10000);
-            }
-            else
-            {
-                //打洞
-                if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG) LoggerHelper.Instance.Debug($"{TransactionId} p2p to {machineId}");
-                connection = await tunnelTransfer.ConnectAsync(machineId, TransactionId, denyProtocols).ConfigureAwait(false);
-                if (connection != null)
-                {
-                    if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG) LoggerHelper.Instance.Debug($"{TransactionId} p2p success,{connection.ToString()}");
-                }
-                if (connection == null)
-                {
-                    //pcp
-                    if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG) LoggerHelper.Instance.Debug($"{TransactionId} pcp to {machineId}");
-                    connection = await pcpTransfer.ConnectAsync(machineId, TransactionId, denyProtocols).ConfigureAwait(false);
-                }
-                if (connection != null)
-                {
-                    if (LoggerHelper.Instance.LoggerLevel <= LoggerTypes.DEBUG) LoggerHelper.Instance.Debug($"{TransactionId} pcp success,{connection.ToString()}");
-                }
-            }
-            return connection;
-        }
-
-        /// <summary>
-        /// 获取隧道
-        /// </summary>
-        /// <returns></returns>
-        public ConcurrentDictionary<string, ITunnelConnection> GetConnections()
-        {
-            return connections;
-        }
-        /// <summary>
-        /// 删除隧道
-        /// </summary>
-        /// <param name="machineId"></param>
-        public void RemoveConnection(string machineId)
-        {
-            if (connections.TryRemove(machineId, out ITunnelConnection _connection))
-            {
-                try
-                {
-                    _connection.Dispose();
-                }
-                catch (Exception)
-                {
-                }
-                Version.Increment();
+                    return Task.CompletedTask;
+                }, 65535, 10000);
             }
         }
     }

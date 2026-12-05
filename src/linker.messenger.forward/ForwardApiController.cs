@@ -1,103 +1,32 @@
 ﻿using linker.libs.extends;
 using System.Net;
 using linker.libs;
-using linker.tunnel.connection;
-using System.Collections.Concurrent;
 using linker.messenger.signin;
-using linker.messenger.forward.proxy;
 using linker.messenger.api;
 using linker.libs.web;
 
 namespace linker.messenger.forward
 {
+    /// <summary>
+    /// 端口转发控制器
+    /// </summary>
     public sealed class ForwardApiController : IApiController
     {
         private readonly ForwardTransfer forwardTransfer;
-        private readonly ForwardProxy forwardProxy;
         private readonly IMessengerSender messengerSender;
         private readonly SignInClientState signInClientState;
         private readonly IAccessStore accessStore;
         private readonly ISignInClientStore signInClientStore;
-        private readonly ForwardDecenter forwardDecenter;
         private readonly ISerializer serializer;
 
-        public ForwardApiController(ForwardTransfer forwardTransfer, ForwardProxy forwardProxy, IMessengerSender messengerSender, SignInClientState signInClientState, IAccessStore accessStore, ISignInClientStore signInClientStore, ForwardDecenter forwardDecenter, ISerializer serializer)
+        public ForwardApiController(ForwardTransfer forwardTransfer, IMessengerSender messengerSender, SignInClientState signInClientState, IAccessStore accessStore, ISignInClientStore signInClientStore, ISerializer serializer)
         {
             this.forwardTransfer = forwardTransfer;
-            this.forwardProxy = forwardProxy;
             this.messengerSender = messengerSender;
             this.signInClientState = signInClientState;
             this.accessStore = accessStore;
             this.signInClientStore = signInClientStore;
-            this.forwardDecenter = forwardDecenter;
             this.serializer = serializer;
-        }
-
-        /// <summary>
-        /// 获取隧道连接
-        /// </summary>
-        /// <param name="param"></param>
-        /// <returns></returns>
-        public ConnectionListInfo Connections(ApiControllerParamsInfo param)
-        {
-            ulong hashCode = ulong.Parse(param.Content);
-            if (forwardProxy.Version.Eq(hashCode, out ulong version) == false)
-            {
-                return new ConnectionListInfo
-                {
-                    List = forwardProxy.GetConnections(),
-                    HashCode = version
-                };
-            }
-            return new ConnectionListInfo { HashCode = version };
-        }
-
-        /// <summary>
-        /// 移除隧道连接
-        /// </summary>
-        /// <param name="param"></param>
-        [Access(AccessValue.TunnelRemove)]
-        public void RemoveConnection(ApiControllerParamsInfo param)
-        {
-            forwardProxy.RemoveConnection(param.Content);
-        }
-
-        /// <summary>
-        /// 获取绑定IP列表
-        /// </summary>
-        /// <param name="param"></param>
-        /// <returns></returns>
-        public IPAddress[] BindIPs(ApiControllerParamsInfo param)
-        {
-            return NetworkHelper.GetIPV4();
-        }
-
-        /// <summary>
-        /// 刷新分布式数据
-        /// </summary>
-        /// <param name="param"></param>
-        public void Refresh(ApiControllerParamsInfo param)
-        {
-            forwardDecenter.Refresh();
-        }
-
-        /// <summary>
-        /// 获取所有客户端的端口转发数量
-        /// </summary>
-        /// <param name="param"></param>
-        /// <returns></returns>
-        public ForwardListInfo GetCount(ApiControllerParamsInfo param)
-        {
-            ulong hashCode = ulong.Parse(param.Content);
-            if (forwardDecenter.DataVersion.Eq(hashCode, out ulong version) == false)
-            {
-                return new ForwardListInfo
-                {
-                    List = forwardDecenter.CountDic,
-                    HashCode = version
-                };
-            }
-            return new ForwardListInfo { HashCode = version };
         }
 
         /// <summary>
@@ -195,14 +124,4 @@ namespace linker.messenger.forward
         }
     }
 
-    public sealed class ForwardListInfo
-    {
-        public ConcurrentDictionary<string, int> List { get; set; }
-        public ulong HashCode { get; set; }
-    }
-    public sealed class ConnectionListInfo
-    {
-        public ConcurrentDictionary<string, ITunnelConnection> List { get; set; }
-        public ulong HashCode { get; set; }
-    }
 }

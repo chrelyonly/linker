@@ -1,32 +1,35 @@
 <template>
-    <el-dialog class="options-center" title="更新" destroy-on-close v-model="state.show" width="40rem" top="2vh">
+    <el-dialog append-to=".app-wrap" class="options-center" :title="$t('updater')" destroy-on-close v-model="state.show" width="42rem" top="2vh">
         <div class="updater-wrap t-c">
-            <div class="t-l">
-                <ul>
-                    <li v-for="item in state.msg">{{ item }}</li>
-                </ul>
-            </div>
-            <div class="flex mgt-1">
-                <el-row class="w-100">
-                    <el-col :span="10">
-                        <el-select v-model="state.type" size="large">
-                            <el-option v-for="item in state.types" :key="item.value" :label="item.label" :value="item.value" />
-                        </el-select>
-                    </el-col>
-                    <el-col :span="4">
-                        ->
-                    </el-col>
-                    <el-col :span="10">
-                        <el-select v-model="state.version" size="large" filterable allow-create default-first-option>
-                            <el-option v-for="item in state.versions" :key="item.value" :label="item.label" :value="item.value" />
-                        </el-select>
-                    </el-col>
-                </el-row>
-            </div>
-            <div class="mgt-1 t-c">
-                <el-button type="success" @click="handleUpdate" plain>确 定</el-button>
-            </div>
-            
+            <AccessBoolean value="UpdateSelf,UpdateOther">
+                <template #default="{values}">
+                    <div class="t-l">
+                        <ul>
+                            <li v-for="item in state.msg">{{ item }}</li>
+                        </ul>
+                    </div>
+                    <div class="flex mgt-1">
+                        <el-row class="w-100">
+                            <el-col :span="10">
+                                <el-select v-model="state.type" size="large">
+                                    <el-option v-for="item in getTypes(values)" :key="item.value" :label="item.label" :value="item.value" />
+                                </el-select>
+                            </el-col>
+                            <el-col :span="4">
+                                ->
+                            </el-col>
+                            <el-col :span="10">
+                                <el-select v-model="state.version" size="large" filterable allow-create default-first-option>
+                                    <el-option v-for="item in state.versions" :key="item.value" :label="item.label" :value="item.value" />
+                                </el-select>
+                            </el-col>
+                        </el-row>
+                    </div>
+                    <div class="mgt-1 t-c">
+                        <el-button type="success" @click="handleUpdate(values)" plain>{{$t('common.confirm')}}</el-button>
+                    </div>
+                </template>
+            </AccessBoolean>
         </div>
     </el-dialog>
 </template>
@@ -36,33 +39,26 @@ import { injectGlobalData } from '@/provide';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { confirm, getUpdaterMsg } from '@/apis/updater';
 import { useUpdater } from './updater';
+import { useI18n } from 'vue-i18n';
 
 export default {
     props: ['modelValue'],
     emits: ['update:modelValue'],
     setup (props,{emit}) {
 
+        const {t} = useI18n();
         const globalData = injectGlobalData();
-        const hasUpdateSelf = computed(()=>globalData.value.hasAccess('UpdateSelf')); 
-        const hasUpdateOther = computed(()=>globalData.value.hasAccess('UpdateOther')); 
         const updater = useUpdater();
         const serverVersion = computed(()=>globalData.value.signin.Version);
         const updaterVersion = computed(()=>updater.value.current.Version);
-
-        const types = [
-                {label:`仅【${updater.value.device.MachineName}】`,value:updater.value.device.MachineId},
-                hasUpdateOther.value ? {label:`本组所有`,value:'g-all'} : {},
-                hasUpdateOther.value ?  {label:`本服务器所有`,value:'s-all'} : {},
-            ].filter(c=>c.value);
         const versions = [
-                {label:`${updaterVersion.value}【最新版本】`,value:updaterVersion.value},
-                {label:`${serverVersion.value}【服务器版本】`,value:serverVersion.value},
+                {label:`${updaterVersion.value}【${t('updater.latest')}】`,value:updaterVersion.value},
+                {label:`${serverVersion.value}【${t('updater.server')}】`,value:serverVersion.value},
             ].filter(c=>c.value);
         const state = reactive({
             show: true,
-            type:types[0] || '',
-            version:versions[0] || '',
-            types:types,
+            type:'',
+            version:versions[0] || {},
             versions:versions,
             msg:[]
         });
@@ -74,7 +70,19 @@ export default {
                 }, 300);
             }
         });
-        const handleUpdate = ()=>{   
+
+        const getTypes = (accesss)=>{
+            const types =  [
+                {label:`${t('updater.only')}【${updater.value.device.MachineName}】`,value:updater.value.device.MachineId},
+                accesss.UpdateOther ? {label:t('updater.this.group'),value:'g-all'} : {},
+                accesss.UpdateOther ?  {label:t('updater.this.server'),value:'s-all'} : {},
+            ].filter(c=>c.value);
+            if(!state.type){
+                state.type = types[0] || '';
+            }
+            return types;
+        } 
+        const handleUpdate = (access)=>{   
             const data = {
                 MachineId:updater.value.device.MachineId,
                 Version:state.version.value || state.version,
@@ -97,7 +105,7 @@ export default {
         });
 
         return {
-            state,updater,handleUpdate
+            state,getTypes,handleUpdate
         }
     }
 }

@@ -1,5 +1,6 @@
 ﻿using linker.libs;
 using linker.libs.extends;
+using linker.stun;
 using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
@@ -16,7 +17,7 @@ namespace linker.tunnel.wanport
             buffer[0] = 0;
             buffer[1] = i;
 
-            return buffer.AsMemory(0, temp.Length);
+            return buffer.AsMemory(0, 2 + temp.Length);
         }
         protected IPEndPoint UnpackRecvData(byte[] buffer, int length)
         {
@@ -30,6 +31,52 @@ namespace linker.tunnel.wanport
             ushort port = buffer.AsMemory(1 + iplength).ToUInt16();
 
             return new IPEndPoint(ip, port);
+        }
+
+
+        private readonly List<StunServer> stunServers = new List<StunServer>
+        {
+            new StunServer { Host = "linker.snltty.com", Port = 3478 },
+            new StunServer { Host = "linker.snltty.com", Port = 3478 },
+            new StunServer { Host = "stunserver2025.stunprotocol.org", Port = 3478 },
+        };
+        private readonly StunClient stun = new StunClient();
+        protected async Task<TunnelWanPortEndPoint> TryStun(IPAddress ip)
+        {
+            try
+            {
+                stunServers[0] = new StunServer { Host = ip.ToString(), Port = 3478 };
+
+                foreach (var server in stunServers)
+                {
+                    StunNatBehaviorResult result = await stun.DiscoverNatBehaviorAsync(server.Host, server.Port, new StunClientOptions
+                    {
+                        AddressFamilyMode = StunAddressFamilyMode.Ipv6Preferred,
+                        MaxAttempts = 3
+                    }).ConfigureAwait(false);
+                    StunNatMappingBehavior mapping = result.MappingBehavior;
+                    StunNatFilteringBehavior filtering = result.FilteringBehavior;
+
+                    if (result.Binding.ReflexiveEndPoint is not null)
+                    {
+                        return new TunnelWanPortEndPoint
+                        {
+                            Local = result.Binding.LocalEndPoint,
+                            Remote = result.Binding.ReflexiveEndPoint
+                        };
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return null;
+        }
+
+        record StunServer
+        {
+            public string Host { get; init; }
+            public int Port { get; init; }
         }
     }
 
@@ -54,12 +101,13 @@ namespace linker.tunnel.wanport
                 for (byte i = 0; i < 5; i++)
                 {
                     UdpClient udpClient = new UdpClient(server.AddressFamily);
-                    udpClient.Client.ReuseBind(new IPEndPoint(IPAddress.Any, 0));
+                    udpClient.Client.ReuseBind(new IPEndPoint(server.AddressFamily == AddressFamily.InterNetwork ? IPAddress.Any : IPAddress.IPv6Any, 0));
                     udpClient.Client.WindowsUdpBug();
+                    using CancellationTokenSource cts = new CancellationTokenSource(1000);
                     try
                     {
                         await udpClient.SendAsync(BuildSendData(buffer, i), server).ConfigureAwait(false);
-                        UdpReceiveResult result = await udpClient.ReceiveAsync().WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+                        UdpReceiveResult result = await udpClient.ReceiveAsync(cts.Token).ConfigureAwait(false);
                         if (result.Buffer.Length > 0)
                         {
                             return new TunnelWanPortEndPoint
@@ -90,7 +138,8 @@ namespace linker.tunnel.wanport
                 ArrayPool<byte>.Shared.Return(buffer);
             }
 
-            return null;
+
+            return await TryStun(server.Address).ConfigureAwait(false);
         }
 
     }
@@ -111,17 +160,16 @@ namespace linker.tunnel.wanport
         public async Task<TunnelWanPortEndPoint> GetAsync(IPEndPoint server)
         {
             byte[] buffer = ArrayPool<byte>.Shared.Rent(1024);
+            using CancellationTokenSource cts = new CancellationTokenSource(5000);
+            Socket socket = new Socket(server.AddressFamily, SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+            socket.ReuseBind(new IPEndPoint(server.AddressFamily == AddressFamily.InterNetwork ? IPAddress.Any : IPAddress.IPv6Any, 0));
             try
             {
-                Socket socket = new Socket(server.AddressFamily, SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
-                socket.ReuseBind(new IPEndPoint(IPAddress.Any, 0));
-                await socket.ConnectAsync(server).ConfigureAwait(false);
-
+                await socket.ConnectAsync(server, cts.Token).ConfigureAwait(false);
                 await socket.SendAsync(BuildSendData(buffer, (byte)new Random().Next(0, 255))).ConfigureAwait(false);
 
-                int length = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5000)).ConfigureAwait(false);
+                int length = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, cts.Token).ConfigureAwait(false);
                 IPEndPoint localEP = socket.LocalEndPoint as IPEndPoint;
-                socket.Close();
 
                 return new TunnelWanPortEndPoint { Local = localEP, Remote = UnpackRecvData(buffer, length) };
             }
@@ -132,10 +180,11 @@ namespace linker.tunnel.wanport
             }
             finally
             {
+                socket.SafeClose();
                 ArrayPool<byte>.Shared.Return(buffer);
             }
 
-            return null;
+            return await TryStun(server.Address).ConfigureAwait(false);
         }
     }
 }

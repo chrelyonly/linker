@@ -1,4 +1,5 @@
 ﻿using Cronos;
+using linker.libs.extends;
 using linker.libs.timer;
 using linker.messenger.signin;
 using System.Collections.Concurrent;
@@ -75,7 +76,7 @@ namespace linker.messenger.plan
             {
             }
         }
-        private void RunSetup()
+        private Task RunSetup()
         {
             try
             {
@@ -87,6 +88,7 @@ namespace linker.messenger.plan
             catch (Exception)
             {
             }
+            return Task.CompletedTask;
         }
         private void RunLoop()
         {

@@ -1,6 +1,5 @@
 ﻿using linker.libs.web;
-using linker.messenger.relay.server;
-using linker.messenger.sforward.server;
+using linker.messenger.wlist.order;
 using Microsoft.Extensions.DependencyInjection;
 namespace linker.messenger.wlist
 {
@@ -25,9 +24,9 @@ namespace linker.messenger.wlist
         {
             serviceCollection.AddSingleton<WhiteListServerMessenger>();
 
+            serviceCollection.AddSingleton<OrderTransfer>();
+            serviceCollection.AddSingleton<OrderIfdian>();
 
-            serviceCollection.AddSingleton<IRelayServerWhiteListStore, RelayWhiteListStore>();
-            serviceCollection.AddSingleton<ISForwardServerWhiteListStore, SForwardWhiteListStore>();
 
             return serviceCollection;
         }
@@ -35,6 +34,8 @@ namespace linker.messenger.wlist
         {
             IMessengerResolver messengerResolver = serviceProvider.GetService<IMessengerResolver>();
             messengerResolver.AddMessenger(new List<IMessenger> { serviceProvider.GetService<WhiteListServerMessenger>() });
+
+            OrderTransfer orderTransfer = serviceProvider.GetService<OrderTransfer>();
 
             return serviceProvider;
         }

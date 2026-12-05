@@ -6,6 +6,11 @@ node_modules
 /public/*
 /x64/*
 
+packages
+
+.VSCodeCounter
 
 TestResults
 /VpnServer
+
+*.fpk

@@ -1,7 +1,7 @@
 ﻿using linker.libs;
 using linker.libs.extends;
 using linker.libs.timer;
-using linker.messenger.forward.proxy;
+using linker.messenger.decenter;
 using linker.messenger.signin;
 using System.Net.Sockets;
 
@@ -21,7 +21,9 @@ namespace linker.messenger.forward
         private readonly IMessengerSender messengerSender;
         private readonly ISignInClientStore signInClientStore;
         private readonly ISerializer serializer;
-        public ForwardTransfer(IForwardClientStore forwardClientStore, ForwardProxy forwardProxy, SignInClientState signInClientState, IMessengerSender messengerSender, ISignInClientStore signInClientStore, ISerializer serializer)
+        private readonly CounterDecenter counterDecenter;
+        public ForwardTransfer(IForwardClientStore forwardClientStore, ForwardProxy forwardProxy, SignInClientState signInClientState,
+            IMessengerSender messengerSender, ISignInClientStore signInClientStore, ISerializer serializer, CounterDecenter counterDecenter)
         {
             this.forwardClientStore = forwardClientStore;
             this.forwardProxy = forwardProxy;
@@ -29,11 +31,13 @@ namespace linker.messenger.forward
             this.messengerSender = messengerSender;
             this.signInClientStore = signInClientStore;
             this.serializer = serializer;
+            this.counterDecenter = counterDecenter;
+            counterDecenter.SetValue("forward", Count);
 
             signInClientState.OnSignInSuccess += Reset;
         }
 
-        private void Reset(int times)
+        private Task Reset(int times)
         {
             TimerHelper.Async(async () =>
             {
@@ -45,6 +49,7 @@ namespace linker.messenger.forward
                 await Task.Delay(5000).ConfigureAwait(false);
                 Start(false);
             });
+            return Task.CompletedTask;
         }
 
         private void Start(bool errorStop = true)
@@ -143,6 +148,7 @@ namespace linker.messenger.forward
         {
             forwardInfo.GroupId = signInClientStore.Group.Id;
             forwardClientStore.Add(forwardInfo);
+            counterDecenter.SetValue("forward", Count);
             Start();
 
             return true;
@@ -152,6 +158,7 @@ namespace linker.messenger.forward
             forwardClientStore.Update(id, false);
             Start();
             forwardClientStore.Remove(id);
+            counterDecenter.SetValue("forward", Count);
             return true;
         }
 
@@ -170,10 +177,11 @@ namespace linker.messenger.forward
 
             async Task Connect(ForwardTestInfo info)
             {
-                Socket socket = new Socket(info.Target.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                using CancellationTokenSource cts = new CancellationTokenSource(100);
+                using Socket socket = new Socket(info.Target.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
                 try
                 {
-                    await socket.ConnectAsync(info.Target).WaitAsync(TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
+                    await socket.ConnectAsync(info.Target, cts.Token).ConfigureAwait(false);
                     info.Msg = string.Empty;
                 }
                 catch (Exception ex)
@@ -182,6 +190,7 @@ namespace linker.messenger.forward
                 }
                 finally
                 {
+                    cts.Cancel();
                     socket.SafeClose();
                 }
             }

@@ -14,10 +14,10 @@ namespace linker.messenger.flow.webapi
             this.signCaching = signCaching;
             this.flowResolver = flowResolver;
         }
-        public Memory<byte> Handle(string query)
+        public Task<Memory<byte>> Handle(string query)
         {
             signCaching.GetOnline(out int all, out int online);
-            return new
+            return Task.FromResult(new
             {
                 CurrentServer = new
                 {
@@ -30,7 +30,7 @@ namespace linker.messenger.flow.webapi
                     Online = flowResolver.ReceiveBytes >> 32,
                     Server = flowResolver.SendtBytes,
                 }
-            }.ToJson().ToBytes();
+            }.ToJson().ToBytes().AsMemory());
         }
 
         public void Free()

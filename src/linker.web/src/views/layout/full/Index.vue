@@ -1,85 +1,89 @@
 <template>
     <div class="app-wrap flex flex-column flex-nowrap" id="app-wrap">
-        <div class="head">
-            <Head></Head>
-        </div>
-        <div class="body flex-1 relative" ref="wrap">
-            <div class="home absolute">
-                <router-view></router-view>
+        <template v-if="configed">
+            <div class="head">
+                <Head></Head>
             </div>
-        </div>
-        <div class="status">
-            <Status :config="true"></Status>
-            <Install></Install>
-        </div>
+            <div class="adv">
+                <Adv></Adv>
+            </div>
+            <div class="body flex-1 relative" id="main-body">
+                <div class="home absolute">
+                    <AccessBoolean value="NetManager,FullManager">
+                        <template #default="{values}">
+                            <template v-if="$route.path.indexOf('/full/')== 0 && values.FullManager == false">
+                                <NoPermission></NoPermission>
+                            </template>
+                            <template v-else><router-view /></template>
+                        </template>
+                    </AccessBoolean>
+                </div>
+            </div>
+            <div class="status">
+                <Status :config="true"></Status>
+                <Install></Install>
+            </div>
+        </template>
+        <template v-else>
+            <el-skeleton animated class="h-100">
+                <template #template>
+                    <div class="h-100 flex flex-column flex-nowrap">
+                        <div style="padding:0 0 1rem 0rem;"><el-skeleton-item style="height:5rem;border-radius: 8px 8px 4px 4px;"/></div>
+                        <div id="main-body" style="padding:0 1rem 0rem 1rem;" class="flex-1"><el-skeleton-item style="height: 100%;border-radius: 4px 4px 8px 8px;" /></div>
+                        <div style="padding: 1rem 0 0 0;font-size:0"><el-skeleton-item style="height: 3rem;"/></div>
+                    </div>
+                </template>
+            </el-skeleton>
+        </template>
     </div>
-    
 </template>
 
 <script>
 import Head from './head/Index.vue'
 import Status from '../../components/status/Index.vue'
 import Install from './install/Index.vue'
+import { computed} from 'vue';
+import Adv from '../../components/adv/Index.vue'
 import { injectGlobalData } from '@/provide';
-import { nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import NoPermission from '../../components/ws/NoPermission.vue';
 export default {
     name: 'Index',
-    components: {Head, Status, Install},
-    setup(props) {
-        const globalData = injectGlobalData();
-        const router = useRouter();
+    components: {Head, Status, Install,Adv,NoPermission},
+    setup() {
 
-        const wrap = ref(null);
-        const resizeTable = () => {
-            nextTick(() => {
-                globalData.value.height = wrap.value.offsetHeight;
-                globalData.value.width = window.innerWidth;
-            });
-        }
-        onMounted(() => {
-            if(globalData.value.hasAccess('FullManager') == false){
-                router.push({name:'NoPermission'});
-            }
-            window.addEventListener('resize', resizeTable);
-            resizeTable();
-        });
-        onUnmounted(() => {
-            window.removeEventListener('resize', resizeTable);
-        });
-        return { wrap };
+        const globalData = injectGlobalData();
+        const configed = computed(()=>globalData.value.config.configed);
+        return {configed };
     }
 }
 </script>
 <style lang="stylus" scoped>
 @media screen and (max-width: 1000px) {
     body .app-wrap{
-        width:100%;
-        height:100%;
-        position:absolute;
-        left:0;
-        top:0;
-        right:auto;
-        bottom:auto;
-        height:100%;
-        width:100%;
-        transform:none;
-        max-width:100%;
-        border:0;
+        height:98%;
+        width:98%;
+        top:1%;
     }
 }
+
 .app-wrap{
     box-sizing:border-box;
     background-color:#fff;
-    border:1px solid #d0d7de;
-    width:81rem;
-    max-width : 80%;
-    height:90%;
+    border:1px solid #cfd7e3;
+    width:88rem;
+    max-width : 98%;
+    height:94%;
     position:absolute;
     left:50%;
-    top:50%;
-    transform:translateX(-50%) translateY(-50%);
-    box-shadow: 0 8px 50px rgba(0,0,0, 0.1);
+    top:3%;
+    transform:translateX(-50%);
+    box-shadow: 0 12px 30px rgba(15, 23, 42, .1);
+    border-radius: 0.8rem;
+
+    .home{
+        box-sizing:border-box;
+        padding:1.5rem;
+    }
 }
 html.dark .app-wrap{
     background-color:#141414;

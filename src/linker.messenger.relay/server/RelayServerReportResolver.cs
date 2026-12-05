@@ -13,14 +13,10 @@ namespace linker.messenger.relay.server
     {
         public byte Type => (byte)ResolverType.RelayReport;
 
-        private readonly RelayServerMasterTransfer relayServerTransfer;
-        private readonly IRelayServerMasterStore relayServerMasterStore;
         private readonly IMessengerResolver messengerResolver;
 
-        public RelayServerReportResolver(RelayServerMasterTransfer relayServerTransfer, IRelayServerMasterStore relayServerMasterStore, IMessengerResolver messengerResolver)
+        public RelayServerReportResolver(IMessengerResolver messengerResolver)
         {
-            this.relayServerTransfer = relayServerTransfer;
-            this.relayServerMasterStore = relayServerMasterStore;
             this.messengerResolver = messengerResolver;
         }
 
@@ -30,26 +26,18 @@ namespace linker.messenger.relay.server
 
         public async Task Resolve(Socket socket, Memory<byte> memory)
         {
+            using CancellationTokenSource cts = new CancellationTokenSource(100);
             byte[] buffer = ArrayPool<byte>.Shared.Rent(1024);
             try
             {
-               
-
-                await socket.ReceiveAsync(buffer.AsMemory(0, 1), SocketFlags.None).ConfigureAwait(false);
+                await socket.ReceiveAsync(buffer.AsMemory(0, 1), SocketFlags.None, cts.Token).ConfigureAwait(false);
                 int length = buffer[0];
-                Add(memory.Length,length);
-                await socket.ReceiveAsync(buffer.AsMemory(0, length), SocketFlags.None).ConfigureAwait(false);
+                Add(memory.Length, length);
+                await socket.ReceiveAsync(buffer.AsMemory(0, length), SocketFlags.None, cts.Token).ConfigureAwait(false);
 
                 string key = buffer.AsMemory(0, length).GetString();
 
-                if (relayServerMasterStore.Master.SecretKey.Sha256() == key)
-                {
-                    await messengerResolver.BeginReceiveServer(socket, Helper.EmptyArray).ConfigureAwait(false);
-                }
-                else
-                {
-                    socket.SafeClose();
-                }
+                await messengerResolver.BeginReceiveServer(socket, Helper.EmptyArray).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -65,9 +53,10 @@ namespace linker.messenger.relay.server
             }
         }
 
-        public async Task Resolve(Socket socket, IPEndPoint ep, Memory<byte> memory)
+        public Task Resolve(Socket socket, IPEndPoint ep, Memory<byte> memory)
         {
-            await Task.CompletedTask.ConfigureAwait(false);
+            return Task.CompletedTask;
         }
     }
+
 }

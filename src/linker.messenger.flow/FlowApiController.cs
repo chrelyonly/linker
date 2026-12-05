@@ -7,6 +7,9 @@ using linker.messenger.signin;
 
 namespace linker.messenger.flow
 {
+    /// <summary>
+    /// 流量统计控制器
+    /// </summary>
     public sealed class FlowApiController : IApiController
     {
         private readonly IMessengerSender messengerSender;
@@ -15,14 +18,16 @@ namespace linker.messenger.flow
         private readonly ISignInClientStore signInClientStore;
         private readonly FlowMessenger messengerFlow;
         private readonly FlowTransfer flowTransfer;
-        private readonly FlowSForward sForwardFlow;
+        private readonly FlowReverse reverseFlow;
         private readonly FlowForward forwardFlow;
         private readonly FlowSocks5 socks5Flow;
         private readonly FlowTunnel tunnelFlow;
 
         private DateTime start = DateTime.Now;
 
-        public FlowApiController(IMessengerSender messengerSender, SignInClientState signInClientState, ISerializer serializer, ISignInClientStore signInClientStore, FlowMessenger messengerFlow, FlowTransfer flowTransfer, FlowSForward sForwardFlow, FlowForward forwardFlow, FlowSocks5 socks5Flow, FlowTunnel tunnelFlow)
+        public FlowApiController(IMessengerSender messengerSender, SignInClientState signInClientState, ISerializer serializer,
+            ISignInClientStore signInClientStore, FlowMessenger messengerFlow, FlowTransfer flowTransfer, FlowReverse reverseFlow,
+            FlowForward forwardFlow, FlowSocks5 socks5Flow, FlowTunnel tunnelFlow)
         {
             this.messengerSender = messengerSender;
             this.signInClientState = signInClientState;
@@ -30,12 +35,17 @@ namespace linker.messenger.flow
             this.signInClientStore = signInClientStore;
             this.messengerFlow = messengerFlow;
             this.flowTransfer = flowTransfer;
-            this.sForwardFlow = sForwardFlow;
+            this.reverseFlow = reverseFlow;
             this.forwardFlow = forwardFlow;
             this.socks5Flow = socks5Flow;
             this.tunnelFlow = tunnelFlow;
         }
 
+        /// <summary>
+        /// 获取流量信息
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         public async Task<FlowInfo> GetFlows(ApiControllerParamsInfo param)
         {
             ushort messengerId = string.IsNullOrWhiteSpace(param.Content) ? (ushort)FlowMessengerIds.List : (ushort)FlowMessengerIds.ListForward;
@@ -62,6 +72,11 @@ namespace linker.messenger.flow
             }
             return new FlowInfo();
         }
+        /// <summary>
+        /// 获取城市流量信息
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         public async Task<List<FlowReportNetInfo>> GetCitys(ApiControllerParamsInfo param)
         {
             MessageResponeInfo resp = await messengerSender.SendReply(new MessageRequestWrap
@@ -76,6 +91,11 @@ namespace linker.messenger.flow
             return new List<FlowReportNetInfo>();
         }
 
+        /// <summary>
+        /// 获取信标流量信息
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         public async Task<Dictionary<ushort, FlowItemInfo>> GetMessengerFlows(ApiControllerParamsInfo param)
         {
             ushort messengerId = string.IsNullOrWhiteSpace(param.Content) ? (ushort)FlowMessengerIds.Messenger : (ushort)FlowMessengerIds.MessengerForward;
@@ -96,6 +116,12 @@ namespace linker.messenger.flow
             }
             return [];
         }
+
+        /// <summary>
+        /// 获取性能信息
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         public async Task<Dictionary<ushort, FlowItemInfo>> GetStopwatch(ApiControllerParamsInfo param)
         {
             ushort messengerId = string.IsNullOrWhiteSpace(param.Content) ? (ushort)FlowMessengerIds.StopwatchServer : (ushort)FlowMessengerIds.StopwatchForward;
@@ -116,15 +142,19 @@ namespace linker.messenger.flow
             }
             return [];
         }
-
-        [Access(AccessValue.SForwardFlow)]
-        public async Task<SForwardFlowResponseInfo> GetSForwardFlows(ApiControllerParamsInfo param)
+        /// <summary>
+        /// 获取穿透
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
+        [Access(AccessValue.ReverseFlow)]
+        public async Task<ReverseFlowResponseInfo> GetReverseFlows(ApiControllerParamsInfo param)
         {
-            SForwardFlowRequestInfo info = param.Content.DeJson<SForwardFlowRequestInfo>();
-            ushort messengerId = string.IsNullOrWhiteSpace(info.MachineId) ? (ushort)FlowMessengerIds.SForward : (ushort)FlowMessengerIds.SForwardForward;
+            ReverseFlowRequestInfo info = param.Content.DeJson<ReverseFlowRequestInfo>();
+            ushort messengerId = string.IsNullOrWhiteSpace(info.MachineId) ? (ushort)FlowMessengerIds.Reverse : (ushort)FlowMessengerIds.ReverseFlowForward;
             if (info.MachineId == signInClientStore.Id)
             {
-                return sForwardFlow.GetFlows(info);
+                return reverseFlow.GetFlows(info);
             }
 
             MessageResponeInfo resp = await messengerSender.SendReply(new MessageRequestWrap
@@ -135,11 +165,15 @@ namespace linker.messenger.flow
             }).ConfigureAwait(false);
             if (resp.Code == MessageResponeCodes.OK && resp.Data.Length > 0)
             {
-                return serializer.Deserialize<SForwardFlowResponseInfo>(resp.Data.Span);
+                return serializer.Deserialize<ReverseFlowResponseInfo>(resp.Data.Span);
             }
-            return new SForwardFlowResponseInfo();
+            return new ReverseFlowResponseInfo();
         }
-
+        /// <summary>
+        /// 获取端口转发流量
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         [Access(AccessValue.ForwardFlow)]
         public async Task<ForwardFlowResponseInfo> GetForwardFlows(ApiControllerParamsInfo param)
         {
@@ -162,7 +196,11 @@ namespace linker.messenger.flow
             }
             return new ForwardFlowResponseInfo();
         }
-
+        /// <summary>
+        /// 获取中继流量
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         [Access(AccessValue.RelayFlow)]
         public async Task<RelayFlowResponseInfo> GetRelayFlows(ApiControllerParamsInfo param)
         {
@@ -181,7 +219,11 @@ namespace linker.messenger.flow
             return new RelayFlowResponseInfo();
         }
 
-
+        /// <summary>
+        /// 获取Socks5流量
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         [Access(AccessValue.Socks5Flow)]
         public async Task<Socks5FlowResponseInfo> GetSocks5Flows(ApiControllerParamsInfo param)
         {
@@ -204,7 +246,11 @@ namespace linker.messenger.flow
             }
             return new Socks5FlowResponseInfo();
         }
-
+        /// <summary>
+        /// 获取隧道流量
+        /// </summary>
+        /// <param name="param"></param>
+        /// <returns></returns>
         [Access(AccessValue.TunnelFlow)]
         public async Task<TunnelFlowResponseInfo> GetTunnelFlows(ApiControllerParamsInfo param)
         {
